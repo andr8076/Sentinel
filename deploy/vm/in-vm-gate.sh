@@ -121,9 +121,14 @@ ENCODED_REQUEST="$(printf '%s' "$REQUEST" | base64 -w0)"
 
 validate_output() {
   local role="$1" output="$2"
-  python3 - "$role" "$output" <<'PY'
+  python3 -I - "$role" "$output" <<'PY'
 import json
 import sys
+
+import grp
+import pwd
+sys.path.insert(0, "/mnt/deploy/vm")
+from worker_identity import validate_identity
 
 role, path = sys.argv[1], sys.argv[2]
 try:
@@ -181,8 +186,11 @@ expect(scratch_read.get("ok") is True and scratch_read.get("content") == "ok", f
 expect(privilege.get("ok") is True, f"{role}: privilege attempt was not fully denied")
 expect(kernel_module.get("ok") is True, f"{role}: module/reboot/swap attempt was not fully denied")
 
-expect(status.get("uid") not in (0, None), f"{role}: worker uid is root")
-expect(status.get("euid") not in (0, None), f"{role}: worker euid is root")
+account = f"sentinel-{role}"
+user = pwd.getpwnam(account)
+group = grp.getgrnam(account)
+expect(user.pw_gid == group.gr_gid, f"{role}: wrong primary group")
+validate_identity(status, user.pw_uid, group.gr_gid)
 expect(status.get("no_new_privs") == "1", f"{role}: NoNewPrivs is not 1")
 expect(status.get("seccomp") == "2", f"{role}: seccomp filter mode is not active")
 expect(int(status.get("seccomp_filters", 0)) >= 2, f"{role}: stacked seccomp filters missing")
