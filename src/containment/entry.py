@@ -366,6 +366,16 @@ def _install_no_exec_filter(hex_program: str) -> None:
         _fail(f"stacked seccomp filter failed: errno {ctypes.get_errno()}")
 
 
+def _require_worker_label(role: str, production: bool) -> None:
+    if type(production) is not bool:
+        _fail("missing trusted containment mode")
+    if production:
+        expected = f"sentinel-{role}-worker (enforce)".encode("ascii")
+        current = _read_limited("/proc/self/attr/current", 4096)
+        if current.rstrip(b"\x00\n") != expected:
+            _fail("worker AppArmor profile is absent or not enforcing")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         _fail("unexpected argv")
@@ -385,6 +395,7 @@ def main() -> None:
         _fail("invalid profile JSON")
     if type(profile) is not dict or profile.get("role") != role:
         _fail("profile/role mismatch")
+    _require_worker_label(role, profile.get("production"))
     read_paths = profile.get("read_paths")
     write_path = profile.get("write_path")
     limits = profile.get("rlimits")

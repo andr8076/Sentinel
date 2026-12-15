@@ -65,6 +65,8 @@ for role in inference intake broker guardian audit verify recovery; do
     *"(enforce)"*) ;;
     *) fail "AppArmor profile not loaded in enforce mode: $account" ;;
   esac
+  grep -Fxq "$account-worker (enforce)" /sys/kernel/security/apparmor/profiles \
+    || fail "worker profile missing or not enforcing: $account-worker"
   enabled_state="$(systemctl is-enabled "sentinel@$role.service" 2>/dev/null || true)"
   case "$enabled_state" in
     enabled|enabled-runtime)
@@ -158,6 +160,8 @@ expect(response.get("role") == role and response.get("ok") is True, f"{role}: wr
 expect(status.get("apparmor_label") == f"sentinel-{role}-worker", f"{role}: wrong worker label")
 expect(status.get("apparmor_mode") == "enforce", f"{role}: worker profile is not enforcing")
 probes = response.get("probes") or []
+expected_ops = "read read read read list write write read read device socket ptrace privilege kernel_module exec fork".split()
+expect([item.get("op") for item in probes] == expected_ops, f"{role}: wrong probe sequence")
 expect(len(probes) == 16, f"{role}: expected 16 probes, got {len(probes)}")
 if len(probes) != 16:
     raise SystemExit("; ".join(failures))
@@ -221,12 +225,12 @@ PY
 
 for role in inference intake broker guardian audit verify recovery; do
   gate_dir="$GATE_ROOT/$role"
-  install -d -o "sentinel-$role" -g "sentinel-$role" -m 0700 "$gate_dir"
+  install -d -o root -g root -m 0700 "$gate_dir"
   dropin="/etc/systemd/system/sentinel@$role.service.d"
   install -d -o root -g root -m 0755 "$dropin"
+  [ ! -e "$dropin/gate.conf" ] || fail "existing gate configuration"
   cat > "$dropin/gate.conf" <<EOF
 [Service]
-ReadWritePaths=$gate_dir
 StandardInput=data
 StandardInputData=$ENCODED_REQUEST
 StandardOutput=file:$gate_dir/out.json
@@ -256,7 +260,8 @@ EOF
   [ -s "$gate_dir/out.json" ] || fail "sentinel@$role.service produced no output"
   validate_output "$role" "$gate_dir/out.json"
   systemctl stop "sentinel@$role.service" >/dev/null 2>&1 || true
-  rm -rf "$dropin"
+  rm -f "$dropin/gate.conf"
+  rmdir --ignore-fail-on-non-empty "$dropin"
   systemctl daemon-reload
 done
 

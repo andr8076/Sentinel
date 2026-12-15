@@ -1193,6 +1193,7 @@ def run_contained(
     allowlist_bpf = build_allowlist_bpf(ALLOWED_SYSCALLS)
     denylist_bpf = build_denylist_bpf(STACKED_DENY_SYSCALLS)
     profile_doc = sandbox_profile_document(profile, denylist_bpf.hex())
+    profile_doc["production"] = mode == "production"
     profile_bytes = json.dumps(profile_doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
     try:
         entry_bytes = Path(__file__).with_name("entry.py").read_bytes()
