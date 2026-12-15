@@ -14,7 +14,7 @@ import stat
 import recovery_store as store
 from sentinel.jsonutil import canonical_json
 from sentinel.recovery import (
-    RecoveryDenied, capture, reconcile, request_rollback, simulate_rollback,
+    MAX_RECORDS, RecoveryDenied, capture, reconcile, request_rollback, simulate_rollback,
 )
 
 CONFIG = "demo.conf"
@@ -126,6 +126,10 @@ class Recovery:
         with self._session() as current:
             if current.state.pending:
                 raise RecoveryDenied("startup recovery required")
+            if current.state.record_count + 3 > MAX_RECORDS:
+                raise RecoveryDenied("reserve space for rollback and abort")
+            if type(approval) is not str or approval in current.state.consumed:
+                raise RecoveryDenied("invalid or consumed approval")
             old = image(self.directory)
             new = image(self.directory, desired)
             point = capture(tx, approval, old, new)

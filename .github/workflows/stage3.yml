@@ -19,8 +19,12 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=1 update -qq
           sudo apt-get install -y --no-install-recommends linux-image-virtual busybox-static btrfs-progs qemu-system-x86 cpio
-          if test -c /dev/kvm; then sudo setfacl -m u:"$USER":rw /dev/kvm; fi
+          if test -c /dev/kvm; then sudo usermod -aG kvm "$USER"; fi
       - name: Build minimal guest and test disk recovery
         run: |
           bash tests/powercut/build.sh "$RUNNER_TEMP/guest"
-          /usr/bin/python3 tests/powercut/host.py "$RUNNER_TEMP/guest"
+          if test -c /dev/kvm; then
+            sg kvm -c '/usr/bin/python3 tests/powercut/host.py "$RUNNER_TEMP/guest"'
+          else
+            /usr/bin/python3 tests/powercut/host.py "$RUNNER_TEMP/guest"
+          fi

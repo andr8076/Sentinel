@@ -1,5 +1,6 @@
 """Cut guest power from outside the VM. Never mount guest data on the host."""
 import os
+import time
 import json
 from hashlib import sha256
 import shutil
@@ -61,6 +62,8 @@ def boot(stage, witness):
         finally:
             if vm.poll() is None:
                 os.killpg(vm.pid, 9)
+                vm.stdout.read()
+                time.sleep(0.35)
 
 
 genesis = sha256(b"sentinel/config.restore/demo-app/v1").hexdigest()
