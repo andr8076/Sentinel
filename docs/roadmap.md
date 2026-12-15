@@ -87,7 +87,9 @@ scripts were not executed on the build host.
 
 ## Stage 3 — Recovery engine
 
-**Simulation in progress.** See [journal replay](durability.md#simulation).
+**Simulation in progress.** The single-target model supports [journal replay](durability.md#simulation),
+verified recovery points and [rollback across simulated restarts](durability.md#simulated-rollback).
+Durable storage and power-loss validation remain open.
 
 **Purpose.** Every future change can be undone, including after power loss.
 

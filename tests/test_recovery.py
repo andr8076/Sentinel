@@ -7,7 +7,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from sentinel.jsonutil import canonical_json
-from sentinel.recovery import GENESIS, Record, RecoveryDenied, replay, reconcile
+from sentinel.recovery import (
+    GENESIS, MAX_CONFIG_BYTES, MAX_RECORDS, Record, RecoveryDenied, capture,
+    reconcile, replay, request_rollback, simulate_rollback, verify_point,
+)
 
 
 def digest(data):
@@ -71,3 +74,63 @@ class RecoveryTests(unittest.TestCase):
         ):
             with self.subTest(rows=rows):
                 self.assertRaises(RecoveryDenied, replay, rows, anchor(rows))
+
+
+class SnapshotTests(unittest.TestCase):
+    def setUp(self):
+        self.point = capture(BEGIN.tx, BEGIN.approval, b"old", b"new")
+        self.open = replay((BEGIN,), anchor((BEGIN,)))
+        self.intent = request_rollback(self.open, self.point, b"new")
+        self.rows = (BEGIN, self.intent)
+        self.restoring = replay(self.rows, anchor(self.rows))
+
+    def test_restart_at_each_rollback_boundary(self):
+        self.assertEqual(self.point.begin, BEGIN)
+        verify_point(self.open, self.point)
+        self.assertRaises(RecoveryDenied, simulate_rollback, self.open, self.point, b"new")
+        self.assertRaises(RecoveryDenied, reconcile, self.restoring, b"new")
+        restored = simulate_rollback(self.restoring, self.point, b"new")
+        self.assertEqual(restored, b"old")
+        restarted = replay(self.rows, anchor(self.rows))
+        self.assertIs(simulate_rollback(restarted, self.point, restored), restored)
+        terminal = reconcile(restarted, restored)
+        self.assertEqual(terminal, ABORT)
+        rows = self.rows + (terminal,)
+        closed = replay(rows, anchor(rows))
+        self.assertIsNone(closed.pending)
+        self.assertFalse(closed.rollback_requested)
+        self.assertIn(BEGIN.approval, closed.consumed)
+        self.assertRaises(RecoveryDenied, simulate_rollback, closed, self.point, restored)
+        following = replace(BEGIN, tx="3"*64, approval="4"*64)
+        rows += (following, replace(following, phase="COMMIT"))
+        self.assertEqual(replay(rows, anchor(rows)).last_verified, BEGIN.after)
+
+    def test_missing_corrupt_or_unrelated_snapshot(self):
+        for point in (None, replace(self.point, original=b"bad"),
+                      replace(self.point, original=bytearray(b"old")),
+                      replace(self.point, begin=replace(BEGIN, tx="9"*64)),
+                      replace(self.point, begin=replace(BEGIN, approval="8"*64)),
+                      replace(self.point, begin=replace(BEGIN, after="7"*64))):
+            self.assertRaises(RecoveryDenied, request_rollback, self.open, point, b"new")
+            self.assertRaises(RecoveryDenied, simulate_rollback, self.restoring, point, b"new")
+
+    def test_drift_never_gets_overwritten(self):
+        for data in (b"partial", None, bytearray(b"new")):
+            self.assertRaises(RecoveryDenied, request_rollback, self.open, self.point, data)
+            self.assertRaises(RecoveryDenied, simulate_rollback, self.restoring, self.point, data)
+            self.assertRaises(RecoveryDenied, reconcile, self.restoring, data)
+
+    def test_invalid_transitions_and_capacity(self):
+        for rows in ((self.intent,), self.rows + (COMMIT,), self.rows + (self.intent,),
+                     (BEGIN, replace(self.intent, tx="9"*64))):
+            self.assertRaises(RecoveryDenied, replay, rows, anchor(rows))
+        for state in (self.restoring, replace(self.open, record_count=MAX_RECORDS-1)):
+            self.assertRaises(RecoveryDenied, request_rollback, state, self.point, b"new")
+
+    def test_capture_is_bounded_and_immutable(self):
+        limit = bytes(MAX_CONFIG_BYTES)
+        self.assertEqual(capture(BEGIN.tx, BEGIN.approval, limit, b"").original, limit)
+        for data in (limit + b"x", bytearray(), None, b"new"):
+            self.assertRaises(RecoveryDenied, capture, BEGIN.tx, BEGIN.approval, data, b"new")
+        self.assertRaises(RecoveryDenied, capture, "bad", BEGIN.approval, b"a", b"b")
+        self.assertRaises(RecoveryDenied, capture, BEGIN.tx, BEGIN.approval, b"", limit + b"x")

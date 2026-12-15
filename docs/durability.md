@@ -147,5 +147,24 @@ old bytes proposes ABORT, the new bytes propose COMMIT, and anything else
 keeps the target blocked. Replay the extended journal against its new anchor
 before considering the transaction closed. Both outcomes spend the approval.
 The broker remains unchanged. This model performs no writes, verification
-of caller identity, snapshot restoration, production policy checks or clock
+of caller identity, filesystem restoration, production policy checks or clock
 recovery. Passing these tests cannot enable execution.
+
+### Simulated rollback
+
+1. Capture the original and desired configuration before the change. Each
+   is limited to 64 KiB. Keep the immutable original separately and journal
+   the proposed BEGIN. Verify the point against the replayed state.
+2. To undo a known change, request ROLLBACK while the observed bytes match
+   the desired digest. Anchor and replay that intent before simulating a
+   restore. Reserve room for both ROLLBACK and ABORT.
+3. After a restart, the intent prevents COMMIT even if the new bytes are
+   still present. Recheck the snapshot and observation before returning the
+   original bytes. Already restored bytes pass through unchanged. Unknown
+   bytes require investigation and remain blocked.
+4. Only a separate verified observation of the original bytes permits ABORT.
+   Replay the anchored ABORT to close the transaction. The approval stays spent.
+
+All states passed to these helpers must come from trusted replay. Callers
+model persistence and verification in memory. An older reader rejects the
+new ROLLBACK phase. No live broker or storage path uses this protocol.
