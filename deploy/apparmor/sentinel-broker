@@ -111,8 +111,10 @@ profile sentinel-broker flags=(attach_disconnected,mediate_deleted) {
   /dev/{zero,random,urandom} rw,
   /data/admin/{policy,approvals}.json r,
   /data/evidence/{,**} r,
-  /usr/bin/sentinel-worker mr,
-  /usr/bin/sentinel-worker Px -> &sentinel-broker-worker,
+  /usr/bin/sentinel-worker rix,
+  owner /proc/self/attr/current w,
+  owner /proc/[0-9]*/attr/current w,
+  change_profile -> sentinel-broker-worker,
 
   # Broker is the only role allowed to read policy and evidence, and it may
   # read only these exact synthetic trees outside the inner sandbox.

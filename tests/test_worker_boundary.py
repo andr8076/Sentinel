@@ -11,12 +11,12 @@ from containment import entry
 
 class WorkerBoundaryTests(unittest.TestCase):
     def test_exact_label(self):
-        with patch.object(entry, "_read_limited", return_value=b"sentinel-audit-worker (enforce)\n"):
+        with patch.object(entry, "_read_limited", return_value=b"sentinel-audit//&sentinel-audit-worker (enforce)\n"):
             entry._require_worker_label("audit", True)
 
     def test_wrong_profile_mode_or_missing_control(self):
         with patch.object(entry.os, "write"):
-            for label in (b"", b"unconfined", b"sentinel-audit (enforce)",
+            for label in (b"sentinel-audit-worker (enforce)", b"", b"unconfined", b"sentinel-audit (enforce)",
                           b"sentinel-audit-worker (complain)", b"sentinel-intake-worker (enforce)"):
                 with patch.object(entry, "_read_limited", return_value=label):
                     self.assertRaises(SystemExit, entry._require_worker_label, "audit", True)

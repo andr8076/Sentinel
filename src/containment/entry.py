@@ -366,6 +366,20 @@ def _install_no_exec_filter(hex_program: str) -> None:
         _fail(f"stacked seccomp filter failed: errno {ctypes.get_errno()}")
 
 
+def _stack_worker_profile(role: str) -> None:
+    # Only the trusted bootstrap may stack its fixed subordinate profile.
+    command = f"stack sentinel-{role}-worker".encode("ascii")
+    try:
+        fd = os.open("/proc/self/attr/current", os.O_WRONLY | os.O_CLOEXEC)
+        try:
+            if os.write(fd, command) != len(command):
+                _fail("incomplete AppArmor stack request")
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        _fail(f"AppArmor stack failed: errno {exc.errno}")
+
+
 def _require_worker_label(role: str, production: bool) -> None:
     if type(production) is not bool:
         _fail("missing trusted containment mode")
@@ -395,6 +409,8 @@ def main() -> None:
         _fail("invalid profile JSON")
     if type(profile) is not dict or profile.get("role") != role:
         _fail("profile/role mismatch")
+    if profile.get("production") is True:
+        _stack_worker_profile(role)
     _require_worker_label(role, profile.get("production"))
     if profile["production"]:
         if os.getpid() != 1:

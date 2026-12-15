@@ -962,7 +962,7 @@ def build_bwrap_argv(
         argv.append("--as-pid-1")
         for leaf in ("status", "attr/current", "mountinfo", "cgroup"):
             source = "/proc/self/" + leaf
-            argv.extend(("--ro-bind", source, source))
+            argv.extend(("--bind" if leaf == "attr/current" else "--ro-bind", source, source))
     else:
         argv.extend(("--proc", "/proc"))
     argv.extend(
