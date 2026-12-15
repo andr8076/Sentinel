@@ -1,0 +1,74 @@
+[Unit]
+Description=Sentinel Stage 2 containment role %i (manual/unautostarted template)
+Documentation=file:/opt/sentinel/doc/containment.md
+# Deliberately no install/autostart section: these units must never be enabled
+# or started by the Stage 2 installation.  Stage 2 is not a live deployment.
+
+[Service]
+Type=simple
+User=sentinel-%i
+Group=sentinel-%i
+SupplementaryGroups=
+UMask=0077
+# Role sandbox: the launcher runs the fixed Stage 2 probe; it never accepts a
+# request-selected profile, executable, mount, environment or descriptor.
+WorkingDirectory=/opt/sentinel/libexec
+ExecStart=/usr/bin/python3 -m containment.launcher run --mode production --role %i
+Restart=no
+TimeoutStartSec=10s
+KillMode=control-group
+KillSignal=SIGKILL
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SecureBits=no_setuid_fixup
+# Filesystem / device / network / namespace isolation.
+PrivateDevices=yes
+DevicePolicy=closed
+# The launcher and bubblewrap need only the kernel's pseudo devices for
+# setup/probe I/O; no GPU or other physical device is ever allowed.
+DeviceAllow=/dev/null rw
+DeviceAllow=/dev/zero rw
+DeviceAllow=/dev/random rw
+DeviceAllow=/dev/urandom rw
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateIPC=yes
+IPAddressDeny=any
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# Namespaces needed only for the fixed bubblewrap launcher.  The launcher
+# itself adds --unshare-all and enforces Landlock + stacked seccomp inside.
+RestrictNamespaces=user mnt pid net ipc uts cgroup
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @mount landlock_create_ruleset landlock_add_rule landlock_restrict_self seccomp
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_UNIX
+# AppArmor profile selection: matching sentinel-<role> profile must exist and
+# be enforcing; production preflight fails closed when it does not.
+AppArmorProfile=sentinel-%i
+# Only the role's own synthetic spool is writable; /etc and /opt stay read-only.
+ReadWritePaths=-/var/lib/sentinel/%i
+# Resource caps (cgroup v2): bounded CPU, memory, tasks and open files.
+CPUQuota=50%
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=16
+LimitNOFILE=64
+LimitNPROC=16
+LimitCORE=0
+# Read-only policy/evidence view for the broker; other roles are denied by
+# their AppArmor profile and do not need these mounts.
+ReadOnlyPaths=-/etc/sentinel/policy -/etc/sentinel/evidence
+InaccessiblePaths=-/run/user -/media -/mnt -/srv -/boot

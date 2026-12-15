@@ -1,0 +1,9 @@
+{
+  "proposal_id": "ba1b2c3d4e5f40618293a4b5c6d7e8f9",
+  "action": {
+    "type": "service.restart",
+    "target": "demo-worker",
+    "params": {}
+  },
+  "reason": "target exists in the simulated host but has no policy rule"
+}

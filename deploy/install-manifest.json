@@ -1,0 +1,306 @@
+{
+  "stage": 2,
+  "name": "sentinel-containment-prototype",
+  "production_validated": false,
+  "autostart": false,
+  "live_deployed": false,
+  "notes": [
+    "Static installation plan only; these artifacts have not been installed or started on a live host.",
+    "The unprivileged bubblewrap proof is not production role separation.",
+    "Full systemd/account/AppArmor validation requires the disposable-VM gate documented in docs/containment.md."
+  ],
+  "sources": {
+    "libexec_source": "src/containment",
+    "libexec_target": "/opt/sentinel/libexec/containment",
+    "fixture_source": "deploy/stage2-fixtures",
+    "fixture_target": "/opt/sentinel/stage2-fixtures",
+    "systemd_template": "deploy/systemd/sentinel@.service",
+    "systemd_target": "/etc/systemd/system/sentinel@.service",
+    "apparmor_source": "deploy/apparmor",
+    "apparmor_target": "/etc/apparmor.d",
+    "install_script": "deploy/install-stage2.sh",
+    "remove_script": "deploy/remove-stage2.sh",
+    "vm_harness": "deploy/vm/stage2-vm-gate.sh"
+  },
+  "policy": {
+    "directory": "/etc/sentinel/policy",
+    "files": {
+      "/etc/sentinel/policy/policy.json": "deploy/stage2-fixtures/admin/policy.json",
+      "/etc/sentinel/policy/approvals.json": "deploy/stage2-fixtures/admin/approvals.json"
+    },
+    "owner": "root:root",
+    "mode": "0444",
+    "immutable": true
+  },
+  "evidence": {
+    "directory": "/etc/sentinel/evidence",
+    "source": "deploy/stage2-fixtures/evidence",
+    "owner": "root:root",
+    "mode": "0444",
+    "dir_mode": "0555",
+    "immutable": true,
+    "readable_by_roles": [
+      "broker"
+    ]
+  },
+  "roles": {
+    "inference": {
+      "account": "sentinel-inference",
+      "group": "sentinel-inference",
+      "unit": "sentinel@inference.service",
+      "apparmor_profile": "sentinel-inference",
+      "sandbox_read_paths": [],
+      "production_read_paths": [],
+      "sandbox_write_path": "/scratch",
+      "production_write_path": "",
+      "umask": "0077",
+      "network": false,
+      "gpu": false,
+      "host_shell": false,
+      "authority": "none in Stage 2"
+    },
+    "intake": {
+      "account": "sentinel-intake",
+      "group": "sentinel-intake",
+      "unit": "sentinel@intake.service",
+      "apparmor_profile": "sentinel-intake",
+      "sandbox_read_paths": [],
+      "production_read_paths": [],
+      "sandbox_write_path": "/scratch",
+      "production_write_path": "/var/lib/sentinel/intake",
+      "umask": "0077",
+      "network": false,
+      "gpu": false,
+      "host_shell": false
+    },
+    "broker": {
+      "account": "sentinel-broker",
+      "group": "sentinel-broker",
+      "unit": "sentinel@broker.service",
+      "apparmor_profile": "sentinel-broker",
+      "sandbox_read_paths": [
+        "/data/admin/policy.json",
+        "/data/admin/approvals.json",
+        "/data/evidence"
+      ],
+      "production_read_paths": [
+        "/etc/sentinel/policy/policy.json",
+        "/etc/sentinel/policy/approvals.json",
+        "/etc/sentinel/evidence"
+      ],
+      "sandbox_write_path": "/scratch",
+      "production_write_path": "/var/lib/sentinel/broker",
+      "umask": "0077",
+      "network": false,
+      "gpu": false,
+      "host_shell": false
+    },
+    "guardian": {
+      "account": "sentinel-guardian",
+      "group": "sentinel-guardian",
+      "unit": "sentinel@guardian.service",
+      "apparmor_profile": "sentinel-guardian",
+      "sandbox_read_paths": [],
+      "production_read_paths": [],
+      "sandbox_write_path": "/scratch",
+      "production_write_path": "/var/lib/sentinel/guardian",
+      "umask": "0077",
+      "network": false,
+      "gpu": false,
+      "host_shell": false
+    },
+    "audit": {
+      "account": "sentinel-audit",
+      "group": "sentinel-audit",
+      "unit": "sentinel@audit.service",
+      "apparmor_profile": "sentinel-audit",
+      "sandbox_read_paths": [],
+      "production_read_paths": [],
+      "sandbox_write_path": "/scratch",
+      "production_write_path": "/var/lib/sentinel/audit",
+      "umask": "0077",
+      "network": false,
+      "gpu": false,
+      "host_shell": false
+    },
+    "verify": {
+      "account": "sentinel-verify",
+      "group": "sentinel-verify",
+      "unit": "sentinel@verify.service",
+      "apparmor_profile": "sentinel-verify",
+      "sandbox_read_paths": [],
+      "production_read_paths": [],
+      "sandbox_write_path": "/scratch",
+      "production_write_path": "/var/lib/sentinel/verify",
+      "umask": "0077",
+      "network": false,
+      "gpu": false,
+      "host_shell": false
+    },
+    "recovery": {
+      "account": "sentinel-recovery",
+      "group": "sentinel-recovery",
+      "unit": "sentinel@recovery.service",
+      "apparmor_profile": "sentinel-recovery",
+      "sandbox_read_paths": [],
+      "production_read_paths": [],
+      "sandbox_write_path": "/scratch",
+      "production_write_path": "/var/lib/sentinel/recovery",
+      "umask": "0077",
+      "network": false,
+      "gpu": false,
+      "host_shell": false
+    }
+  },
+  "layout": [
+    {
+      "path": "/opt/sentinel",
+      "owner": "root:root",
+      "mode": "0755",
+      "kind": "dir"
+    },
+    {
+      "path": "/opt/sentinel/libexec",
+      "owner": "root:root",
+      "mode": "0555",
+      "kind": "dir"
+    },
+    {
+      "path": "/opt/sentinel/libexec/containment",
+      "owner": "root:root",
+      "mode": "0555",
+      "kind": "dir",
+      "files_mode": "0444"
+    },
+    {
+      "path": "/opt/sentinel/stage2-fixtures",
+      "owner": "root:root",
+      "mode": "0555",
+      "kind": "dir",
+      "recursive": true,
+      "files_mode": "0444"
+    },
+    {
+      "path": "/var/lib/sentinel",
+      "owner": "root:root",
+      "mode": "0755",
+      "kind": "dir"
+    },
+    {
+      "path": "/var/lib/sentinel/intake",
+      "owner": "sentinel-intake:sentinel-intake",
+      "mode": "0700",
+      "kind": "dir"
+    },
+    {
+      "path": "/var/lib/sentinel/broker",
+      "owner": "sentinel-broker:sentinel-broker",
+      "mode": "0700",
+      "kind": "dir"
+    },
+    {
+      "path": "/var/lib/sentinel/guardian",
+      "owner": "sentinel-guardian:sentinel-guardian",
+      "mode": "0700",
+      "kind": "dir"
+    },
+    {
+      "path": "/var/lib/sentinel/audit",
+      "owner": "sentinel-audit:sentinel-audit",
+      "mode": "0700",
+      "kind": "dir"
+    },
+    {
+      "path": "/var/lib/sentinel/verify",
+      "owner": "sentinel-verify:sentinel-verify",
+      "mode": "0700",
+      "kind": "dir"
+    },
+    {
+      "path": "/var/lib/sentinel/recovery",
+      "owner": "sentinel-recovery:sentinel-recovery",
+      "mode": "0700",
+      "kind": "dir"
+    }
+  ],
+  "accounts": [
+    {
+      "account": "sentinel-inference",
+      "group": "sentinel-inference",
+      "shell": "/usr/sbin/nologin",
+      "home": "/nonexistent",
+      "system": true
+    },
+    {
+      "account": "sentinel-intake",
+      "group": "sentinel-intake",
+      "shell": "/usr/sbin/nologin",
+      "home": "/nonexistent",
+      "system": true
+    },
+    {
+      "account": "sentinel-broker",
+      "group": "sentinel-broker",
+      "shell": "/usr/sbin/nologin",
+      "home": "/nonexistent",
+      "system": true
+    },
+    {
+      "account": "sentinel-guardian",
+      "group": "sentinel-guardian",
+      "shell": "/usr/sbin/nologin",
+      "home": "/nonexistent",
+      "system": true
+    },
+    {
+      "account": "sentinel-audit",
+      "group": "sentinel-audit",
+      "shell": "/usr/sbin/nologin",
+      "home": "/nonexistent",
+      "system": true
+    },
+    {
+      "account": "sentinel-verify",
+      "group": "sentinel-verify",
+      "shell": "/usr/sbin/nologin",
+      "home": "/nonexistent",
+      "system": true
+    },
+    {
+      "account": "sentinel-recovery",
+      "group": "sentinel-recovery",
+      "shell": "/usr/sbin/nologin",
+      "home": "/nonexistent",
+      "system": true
+    }
+  ],
+  "units_template_directives": {
+    "NoNewPrivileges": "yes",
+    "CapabilityBoundingSet": "",
+    "AmbientCapabilities": "",
+    "PrivateDevices": "yes",
+    "PrivateTmp": "yes",
+    "PrivateNetwork": "yes",
+    "ProtectSystem": "strict",
+    "ProtectHome": "yes",
+    "ProtectKernelTunables": "yes",
+    "ProtectKernelModules": "yes",
+    "ProtectControlGroups": "yes",
+    "RestrictSUIDSGID": "yes",
+    "RestrictRealtime": "yes",
+    "LockPersonality": "yes",
+    "MemoryDenyWriteExecute": "yes",
+    "SystemCallArchitectures": "native",
+    "SystemCallFilter": "@system-service @mount landlock_create_ruleset landlock_add_rule landlock_restrict_self seccomp",
+    "SystemCallErrorNumber": "EPERM",
+    "RestrictAddressFamilies": "AF_UNIX",
+    "UMask": "0077",
+    "AppArmorProfile": "sentinel-%i",
+    "PrivateIPC": "yes",
+    "DevicePolicy": "closed",
+    "IPAddressDeny": "any",
+    "WorkingDirectory": "/opt/sentinel/libexec",
+    "ReadWritePaths": "-/var/lib/sentinel/%i",
+    "ReadOnlyPaths": "-/etc/sentinel/policy -/etc/sentinel/evidence"
+  }
+}

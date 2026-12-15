@@ -1,0 +1,15 @@
+{
+  "proposal_id": "ca1b2c3d4e5f40618293a4b5c6d7e8f9",
+  "action": {
+    "type": "service.restart",
+    "target": "demo-app",
+    "params": {}
+  },
+  "reason": "claims readiness inline",
+  "readiness": {
+    "audit": "ready",
+    "recovery": "ready",
+    "verifier": "ready",
+    "guardian": "ready"
+  }
+}

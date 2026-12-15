@@ -1,0 +1,134 @@
+# Sentinel — Durability, Restart and Trusted Time (Stage 1B design note)
+
+**Status: design only.** Nothing in this document is implemented. Stage 1B
+performs no persistent host writes, by design; this note exists so that the
+gaps are explicit, the target design is reviewable, and the stages that depend
+on it have concrete prerequisites.
+
+## 1. Production blockers: what Stage 1B keeps in memory
+
+| In-memory state | Lost on restart | Consequence | Blocks |
+| --- | --- | --- | --- |
+| Consumed approvals and proposal ids | Replay protection | An approved proposal can be applied again after a restart. | any stage with real effects |
+| Audit log (hash chain, anchor) | Every record | Effects before the restart are unaccounted for. | any stage with real effects |
+| Rate-limit history | The budget | The execution limit resets on restart. | any stage with real effects |
+| The broker lock | — | It serializes one process only. Two brokers (or two hosts sharing storage) would both apply the same approval. | any multi-process or long-running deployment |
+| Clock reading | — | The injected clock is a stand-in; nothing is known about time across a reboot. | approval expiry, rate limits |
+| Trusted state | Nothing, if reloaded | Safe only if the policy and evidence files are administrator-owned and immutable. | Stage 2 |
+
+The tests in `tests/test_durability_limits.py` pin each of the first four
+behaviours as a **known limitation**. They are expected to be rewritten when
+the design below is implemented.
+
+## 2. Durable, transactional audit and replay protection
+
+### 2.1 Storage
+
+- A journal owned by a dedicated audit account, in a directory the broker
+  cannot rename, truncate or rewrite (append-only file with `chattr +a`, or a
+  read-only bind mount plus an append-only descriptor). The broker writes
+  through a narrow IPC channel to an audit service, never directly.
+- "Append-only for the owner" is a weak guarantee on its own. Every record is
+  hash-chained and the chain head `(hash, count)` is **anchored independently**:
+  published (signed) to an account the broker cannot write — ideally a separate
+  host. The chain detects modification by someone who cannot recompute the
+  chain; it does **not** protect against the log's owner, who can rewrite every
+  hash. Only the independent anchor does.
+- The journal is the single source of truth for replay protection. There is no
+  separate "consumed approvals" table that could drift from it.
+
+### 2.2 Transaction protocol (write-ahead)
+
+```
+1. BEGIN   txid, proposal_digest, proposal_id, action, target,
+           approval_digest, trusted_state_digest, clock reading,
+           recovery_point_id                         -- fsync before any effect
+2. EFFECT  (the one allowlisted operation)
+3. COMMIT  txid, observed post-condition             -- fsync
+```
+
+- If anything fails between 1 and 3, an `ABORT` record is written when that is
+  still possible. An approval is consumed by its `BEGIN` record, so the
+  consumption is durable the moment the intent is journaled.
+- Stage 1B already follows this shape in memory (`BEGIN`, effect, `COMMIT`,
+  with the effect rolled back if `COMMIT` cannot be recorded); it lacks the
+  fsync, the reboot recovery and the independent anchor.
+
+### 2.3 Startup recovery — fail closed
+
+| Finding at startup | Behaviour |
+| --- | --- |
+| Journal missing, unreadable, or shorter than the anchored count | Broker starts in deny-all (`AUDIT_UNAVAILABLE`) and raises an administrator alert. |
+| Journal head does not match the independently anchored head | Deny-all; treat as tampering. |
+| `BEGIN` without `COMMIT`/`ABORT` for some target | Unknown outcome: the target is marked *needs reconciliation*. Every action on it is denied until the verifier confirms the post-condition or the recovery engine rolls back to `recovery_point_id`. |
+| Replay of the journal yields an unknown action type or rule | Deny-all: the policy and journal disagree. |
+| Clock not trustworthy (section 3) | Deny-all (`TIME_UNTRUSTED`) until time is trustworthy. |
+
+Only after a clean replay does the broker rebuild consumed approvals,
+rate-limit history and proposal ids from the journal and open for requests.
+
+### 2.4 Cross-process locking
+
+- Exactly one broker per host holds an exclusive lock (a lock file in its own
+  state directory, or a systemd-activated single instance with no shared
+  socket). A second instance fails to acquire the lock and exits without
+  serving.
+- The in-process lock of Stage 1B remains: it serializes threads inside the one
+  broker. It is not a substitute for the cross-process lock.
+
+## 3. Trusted time across reboots
+
+Time decides approval expiry and rate limits, so an untrustworthy clock must
+fail closed rather than be guessed.
+
+**Requirements.** Monotonic within one boot; comparable across boots; never
+derived from request arrival or from anything an attacker controls.
+
+**Sources.** `CLOCK_MONOTONIC` (resets at boot), `CLOCK_REALTIME` (wall time,
+can step), the real-time clock, the boot identifier, and whether the system
+clock is synchronised.
+
+**Persisted broker state.** `boot_id`, `last_monotonic_ns`, `last_wall_ns`, and
+a strictly increasing sequence number, written with every `COMMIT`.
+
+**Startup.**
+
+1. If `boot_id` differs from the stored value, a reboot happened and the
+   monotonic clock restarted. No approval or rate-limit decision is made until
+   time is trusted.
+2. Time is trusted only when the wall clock is synchronised (for example
+   `systemd-timesyncd` reports synchronised), the real-time clock is present
+   and sane, and wall time is not earlier than `last_wall_ns` (small tolerance).
+3. Otherwise the broker runs deny-all (`TIME_UNTRUSTED`) until an
+   administrator attests the time or synchronisation completes.
+
+**Decisions.** Approvals carry `issued_at` and `expires_at` in wall time and
+are checked against trusted wall time. Rate limits use the monotonic clock
+within a boot and, at startup, conservatively treat the budget as exhausted
+until the wall-clock check passes.
+
+**During operation.** If the wall clock moves backwards beyond tolerance, or
+the monotonic clock does, the broker fails closed until an administrator
+intervenes. Stage 1B already denies a reading that moves backwards
+(`CLOCK_INVALID`).
+
+## 4. Power loss
+
+- The `BEGIN` record is fsynced before the effect, so a crash can only leave
+  "intent without outcome", never "outcome without intent".
+- On the next boot the recovery engine (Stage 3) reconciles every open
+  transaction: check the post-condition; if unmet, roll back to the recovery
+  point; if met, record `COMMIT (recovered)`.
+- Filesystem changes are made on snapshot-capable storage so that a crash
+  mid-write leaves either the old or the new state.
+
+## 5. What this means for the roadmap
+
+- Stage 2 (Containment) must already provide the accounts and directories this
+  design assumes.
+- The journal, startup recovery and cross-process lock are prerequisites for
+  Stage 4 (Controlled execution) and everything after it.
+- Trusted time across reboot is a prerequisite for any stage that honours
+  approval expiry on a real host.
+- Until then the prototype stays simulation-only: its in-memory limits are
+  acceptable precisely because nothing it does can outlive the process.

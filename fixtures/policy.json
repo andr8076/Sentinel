@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "policy_id": "stage1-demo-policy",
+  "default": "deny",
+  "rules": [
+    {"action": "service.restart", "target": "demo-app", "approval": "required"},
+    {"action": "service.reload", "target": "demo-app", "approval": "required"},
+    {"action": "config.restore", "target": "demo-app", "approval": "required", "snapshots": ["baseline", "last-known-good"]},
+    {"action": "diagnostics.capture", "target": "demo-app", "approval": "auto"}
+  ]
+}

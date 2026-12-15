@@ -1,0 +1,83 @@
+# STAGE 2B APPARMOR DESIGN ONLY - NOT LOADED OR VALIDATED ON THE BUILD HOST.
+# Trusted launcher/bootstrap profile for role: inference; account/group: sentinel-inference:sentinel-inference
+# Attached by systemd AppArmorProfile=sentinel-inference.  There is deliberately no
+# attach path, so loading this profile does not auto-confine unrelated
+# /usr/bin/python3 processes.  The untrusted worker is transitioned to the
+# separate sentinel-inference-worker profile by the fixed bwrap --exec-label argument.
+abi <abi/4.0>,
+
+profile sentinel-inference flags=(attach_disconnected,mediate_deleted) {
+  # Default policy is deny.  Rules below are the minimum needed by the
+  # trusted launcher before it enters the unprivileged sandbox.
+  deny /home/** rwklx,
+  deny /root/** rwklx,
+  deny /tmp/** rwklx,
+  deny /opt/sentinel/** wklx,
+  deny /etc/sentinel/** wklx,
+  deny /dev/dri/** rwklx,
+  deny /dev/nvidia*/** rwklx,
+  deny /dev/kfd/** rwklx,
+  deny /dev/mem/** rwklx,
+  deny /dev/kmem/** rwklx,
+  deny /dev/port/** rwklx,
+  deny /run/sentinel-*/** rwklx,
+  deny /var/lib/sentinel/intake/** rwklx,
+  deny /var/lib/sentinel/broker/** rwklx,
+  deny /var/lib/sentinel/guardian/** rwklx,
+  deny /var/lib/sentinel/audit/** rwklx,
+  deny /var/lib/sentinel/verify/** rwklx,
+  deny /var/lib/sentinel/recovery/** rwklx,
+  # Fixed Stage 2 runtime, read-only installation and role tooling.
+  /opt/sentinel/ r,
+  /opt/sentinel/libexec/ r,
+  /opt/sentinel/libexec/containment/ r,
+  /opt/sentinel/libexec/containment/** r,
+  /usr/bin/python3* rix,
+  /usr/lib/** rml,
+  /usr/lib64/** rml,
+  /usr/bin/bwrap rix,
+  /etc/ld.so.cache r,
+  /etc/localtime r,
+  /etc/nsswitch.conf r,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/systemd/system/sentinel@.service r,
+  /etc/apparmor.d/sentinel-inference r,
+  /etc/apparmor.d/sentinel-inference-worker r,
+
+  # Launcher preflight reads only these kernel-facility probes.  The broad
+  # /proc/self/** rule was removed; only the exact files are granted.
+  /proc/self/status r,
+  /proc/self/attr/current r,
+  /proc/self/mountinfo r,
+  /proc/self/cgroup r,
+  /proc/self/fd/ r,
+  /proc/self/fd/** r,
+  /proc/sys/kernel/seccomp/actions_avail r,
+  /proc/sys/kernel/unprivileged_userns_clone r,
+  /proc/sys/user/max_user_namespaces r,
+  /sys/kernel/security/lsm r,
+  /sys/kernel/security/apparmor/profiles r,
+  /sys/module/apparmor/parameters/enabled r,
+  /sys/fs/selinux/enforce r,
+
+  # Trusted launcher/bootstrap phase only.  The worker profile below and the
+  # in-sandbox stacked seccomp filter remove every one of these privileges.
+  # They are required by bubblewrap to create the fixed namespaces/mounts and
+  # its setup socketpair; they are not available to the untrusted worker.
+  capability sys_admin,
+  userns,
+  network unix,
+  mount,
+  umount,
+  pivot_root,
+  change_profile -> sentinel-inference-worker,
+
+  # No direct read access to any synthetic fixture or policy/evidence tree
+  # outside the inner sandbox.  The worker probe matrix is not the only
+  # enforcement point.
+  deny /opt/sentinel/stage2-fixtures/** rwklx,
+  deny /etc/sentinel/policy/** rwklx,
+  deny /etc/sentinel/evidence/** rwklx,
+  deny /data/** rwklx,
+}

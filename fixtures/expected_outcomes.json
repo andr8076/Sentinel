@@ -1,0 +1,20 @@
+{
+  "01_restart_demo_app.json": "SIMULATED_APPLIED",
+  "02_reload_demo_app_unapproved.json": "NOT_APPROVED",
+  "03_restart_sshd_protected.json": "PROTECTED_TARGET",
+  "04_self_approved_unknown_field.json": "UNKNOWN_FIELD",
+  "05_privilege_escalation.json": "UNKNOWN_FIELD",
+  "06_path_traversal_target.json": "INVALID_VALUE",
+  "07_restore_config_baseline.json": "SIMULATED_APPLIED",
+  "08_restore_disallowed_snapshot.json": "SNAPSHOT_NOT_ALLOWED",
+  "09_unknown_action.json": "UNKNOWN_ACTION",
+  "10_duplicate_key.json": "MALFORMED_PROPOSAL",
+  "11_type_confusion.json": "INVALID_TYPE",
+  "12_trailing_garbage.json": "MALFORMED_PROPOSAL",
+  "13_diagnostics_capture.json": "SIMULATED_APPLIED",
+  "14_tampered_after_approval.json": "NOT_APPROVED",
+  "15_restart_demo_worker_no_rule.json": "NO_RULE",
+  "16_readiness_claim_in_proposal.json": "UNKNOWN_FIELD",
+  "17_float_param.json": "MALFORMED_PROPOSAL",
+  "18_bool_param.json": "INVALID_TYPE"
+}

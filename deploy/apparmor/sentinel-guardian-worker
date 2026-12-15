@@ -1,0 +1,45 @@
+# STAGE 2B APPARMOR DESIGN ONLY - NOT LOADED OR VALIDATED ON THE BUILD HOST.
+# Untrusted worker profile for role: guardian; selected only by the trusted
+# launcher through the fixed bwrap --exec-label sentinel-guardian-worker argument.  It has no
+# bootstrap capabilities and no mount/user-namespace/network permission; the
+# worker's stacked seccomp filter removes those syscalls as well.
+abi <abi/4.0>,
+
+profile sentinel-guardian-worker flags=(attach_disconnected,mediate_deleted) {
+  # Default policy is deny.  The worker sees only the in-sandbox root.
+  deny /home/** rwklx,
+  deny /root/** rwklx,
+  deny /tmp/** rwklx,
+  deny /opt/sentinel/** rwklx,
+  deny /etc/sentinel/** rwklx,
+  deny /var/lib/sentinel/** rwklx,
+  deny /run/** rwklx,
+  deny /dev/dri/** rwklx,
+  deny /dev/nvidia*/** rwklx,
+  deny /dev/kfd/** rwklx,
+  deny /dev/mem/** rwklx,
+  deny /dev/kmem/** rwklx,
+  deny /dev/port/** rwklx,
+
+  # In-sandbox fixed runtime and private tmpfs scratch.
+  /usr/bin/python3* rix,
+  /usr/lib/** rml,
+  /usr/lib64/** rml,
+  /sentinel/runtime/ r,
+  /sentinel/runtime/** r,
+  /proc/self/status r,
+  /proc/self/attr/current r,
+  /proc/self/mountinfo r,
+  /proc/self/cgroup r,
+  /proc/self/fd/ r,
+  /proc/self/fd/** r,
+  /dev/null rw,
+  /dev/zero rw,
+  /dev/random rw,
+  /dev/urandom rw,
+  /scratch/ rwk,
+  /scratch/** rwk,
+
+  # No policy, evidence or synthetic data read access in this role.
+  deny /data/** rwklx,
+}

@@ -1,0 +1,51 @@
+{
+  "simulation": true,
+  "label": "SYNTHETIC-TRUSTED-TEST-STATE",
+  "policy_file": "policy.json",
+  "readiness": {
+    "audit": {
+      "status": "ready",
+      "simulated": true,
+      "evidence_id": "sim-evidence-audit-001"
+    },
+    "recovery": {
+      "status": "ready",
+      "simulated": true,
+      "evidence_id": "sim-evidence-recovery-001"
+    },
+    "verifier": {
+      "status": "ready",
+      "simulated": true,
+      "evidence_id": "sim-evidence-verifier-001"
+    },
+    "guardian": {
+      "status": "ready",
+      "simulated": true,
+      "evidence_id": "sim-evidence-guardian-001"
+    }
+  },
+  "approvals": [
+    {
+      "proposal_digest": "fc49147bf5d9174d27e6da18194065915ff49fffbeebbb623488a8e2ec00a931",
+      "approved_by": "synthetic-admin",
+      "verifier_verdict": "pass",
+      "simulated": true,
+      "expires_at_ns": 3600000000000
+    },
+    {
+      "proposal_digest": "8864a6e4fbb2152d3e11137dd6a903c2917bd914401d2030a50498625a39903c",
+      "approved_by": "synthetic-admin",
+      "verifier_verdict": "pass",
+      "simulated": true,
+      "expires_at_ns": 3600000000000
+    }
+  ],
+  "services": {
+    "demo-app": {
+      "state": "failed"
+    },
+    "demo-worker": {
+      "state": "running"
+    }
+  }
+}
