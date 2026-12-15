@@ -18,7 +18,8 @@ jobs:
           uname -r
           sudo cat /sys/kernel/security/lsm
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends apparmor apparmor-utils bubblewrap meson ninja-build libcap-dev libselinux1-dev libpython3.12
+          sudo apt-get install -y --no-install-recommends apparmor apparmor-utils auditd bubblewrap meson ninja-build libcap-dev libselinux1-dev libpython3.12
+          sudo systemctl start auditd
           git init -q "$RUNNER_TEMP/bwrap"
           git -C "$RUNNER_TEMP/bwrap" fetch --depth 1 https://github.com/containers/bubblewrap.git 719a4fd474d44b26906bcf2b1b0fb6eddd8d56d0
           git -C "$RUNNER_TEMP/bwrap" checkout --detach FETCH_HEAD
@@ -40,7 +41,7 @@ jobs:
       - name: Collect containment diagnostics
         if: failure()
         run: |
-          sudo tail -30 /var/log/audit/audit.log | grep sentinel || true
+          sudo tail -150 /var/log/audit/audit.log | grep sentinel || true
           sudo journalctl -b --no-pager -u 'sentinel@*.service' -n 80 || true
           sudo journalctl -k -b --no-pager | grep -F 'apparmor="DENIED"' | tail -40 || true
           sudo python3 -I - <<'PY'

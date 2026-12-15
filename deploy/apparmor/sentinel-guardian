@@ -71,6 +71,7 @@ profile sentinel-guardian flags=(attach_disconnected,mediate_deleted) {
   # They are required by bubblewrap to create the fixed namespaces/mounts and
   # its setup socketpair; they are not available to the untrusted worker.
   capability sys_admin,
+  ptrace (read, readby) peer=sentinel-guardian,
   userns,
   network unix,
   mount,
