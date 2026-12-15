@@ -216,7 +216,7 @@ class DeploymentArtifactTests(unittest.TestCase):
                 text = (profile_dir / profile.apparmor_profile).read_text(encoding="utf-8")
                 worker = (profile_dir / profile.worker_apparmor_profile).read_text()
                 self.assertIn(f"profile {profile.apparmor_profile} flags=", text)
-                self.assertIn(f"change_profile -> {profile.worker_apparmor_profile},", text)
+                self.assertIn(f"/usr/bin/sentinel-worker Px -> {profile.worker_apparmor_profile},", text)
                 self.assertIn(f"profile {profile.worker_apparmor_profile} flags=", worker)
                 self.assertNotIn("complain", worker)
                 self.assertNotRegex(worker, r"(?m)^\s*(network|userns|change_profile|mount|capability)\b")

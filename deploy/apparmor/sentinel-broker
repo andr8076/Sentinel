@@ -3,7 +3,7 @@
 # Attached by systemd AppArmorProfile=sentinel-broker.  There is deliberately no
 # attach path, so loading this profile does not auto-confine unrelated
 # /usr/bin/python3 processes.  The untrusted worker is transitioned to the
-# separate sentinel-broker-worker profile by the fixed bwrap --exec-label argument.
+# The private executable path selects the role-specific worker profile.
 abi <abi/4.0>,
 
 profile sentinel-broker flags=(attach_disconnected,mediate_deleted) {
@@ -76,7 +76,7 @@ profile sentinel-broker flags=(attach_disconnected,mediate_deleted) {
   mount,
   umount,
   pivot_root,
-  change_profile -> sentinel-broker-worker,
+  /usr/bin/sentinel-worker Px -> sentinel-broker-worker,
 
   # Broker is the only role allowed to read policy and evidence, and it may
   # read only these exact synthetic trees outside the inner sandbox.

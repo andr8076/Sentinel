@@ -3,7 +3,7 @@
 # Attached by systemd AppArmorProfile=sentinel-recovery.  There is deliberately no
 # attach path, so loading this profile does not auto-confine unrelated
 # /usr/bin/python3 processes.  The untrusted worker is transitioned to the
-# separate sentinel-recovery-worker profile by the fixed bwrap --exec-label argument.
+# The private executable path selects the role-specific worker profile.
 abi <abi/4.0>,
 
 profile sentinel-recovery flags=(attach_disconnected,mediate_deleted) {
@@ -76,7 +76,7 @@ profile sentinel-recovery flags=(attach_disconnected,mediate_deleted) {
   mount,
   umount,
   pivot_root,
-  change_profile -> sentinel-recovery-worker,
+  /usr/bin/sentinel-worker Px -> sentinel-recovery-worker,
 
   # No direct read access to any synthetic fixture or policy/evidence tree
   # outside the inner sandbox.  The worker probe matrix is not the only

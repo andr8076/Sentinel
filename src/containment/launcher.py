@@ -70,7 +70,6 @@ REQUIRED_BWRAP_OPTIONS = (
     "--size",
     "--perms",
     "--seccomp",
-    "--exec-label",
 )
 REQUIRED_LANDLOCK_ABI = 3
 DEFAULT_DATA_ROOT = Path(__file__).resolve().parents[2] / "deploy" / "stage2-fixtures"
@@ -903,6 +902,10 @@ def build_bwrap_argv(
         if type(fd_map.get(key)) is not int or fd_map[key] < 0:
             raise ContainmentError(f"missing launcher fd: {key}")
     data_root = _validate_data_root(data_root)
+    # AppArmor selects the worker profile by the private executable path.
+    if worker_label is not None and worker_label != profile.worker_apparmor_profile:
+        raise ContainmentError("invalid worker identity")
+    executable = "/usr/bin/sentinel-worker" if worker_label else "/usr/bin/python3"
     scratch_bytes = 4 * 1024 * 1024
     argv = [
         info.bwrap_path,
@@ -942,7 +945,7 @@ def build_bwrap_argv(
             "/lib64",
             "--ro-bind",
             info.python_bin,
-            "/usr/bin/python3",
+            executable,
             "--ro-bind",
             info.python_libdir,
             "/usr/lib/" + os.path.basename(info.python_libdir),
@@ -990,16 +993,12 @@ def build_bwrap_argv(
             str(fd_map["seccomp"]),
         )
     )
-    if worker_label is not None:
-        # Only the production path sets this.  The label is a fixed profile
-        # name derived from the hard-coded role, never request data.
-        argv.extend(("--exec-label", worker_label))
     argv.extend(
         (
             "--chdir",
             "/scratch",
             "--",
-            "/usr/bin/python3",
+            executable,
             "-I",
             "-B",
             "-S",
