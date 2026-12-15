@@ -370,8 +370,6 @@ def _require_worker_label(role: str, production: bool) -> None:
     if type(production) is not bool:
         _fail("missing trusted containment mode")
     if production:
-        if os.getpid() != 1:
-            _fail("worker must be namespace init")
         expected = f"sentinel-{role}-worker (enforce)".encode("ascii")
         current = _read_limited("/proc/self/attr/current", 4096)
         if current.rstrip(b"\x00\n") != expected:
@@ -398,6 +396,13 @@ def main() -> None:
     if type(profile) is not dict or profile.get("role") != role:
         _fail("profile/role mismatch")
     _require_worker_label(role, profile.get("production"))
+    if profile["production"]:
+        if os.getpid() != 1:
+            _fail("worker must be namespace init")
+        # x86_64 unshare(CLONE_NEWUSER). Verify actual denial before dispatch.
+        result, err = _syscall(272, 0x10000000)
+        if result != -1 or err != errno.EPERM:
+            _fail("nested user namespace denial unverified")
     read_paths = profile.get("read_paths")
     write_path = profile.get("write_path")
     limits = profile.get("rlimits")

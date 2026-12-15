@@ -7,6 +7,7 @@ abi <abi/4.0>,
 
 profile sentinel-guardian-worker flags=(attach_disconnected,mediate_deleted) {
   # Default policy is deny.  The worker sees only the in-sandbox root.
+  deny userns,
   deny /home/** rwklx,
   deny /root/** rwklx,
   deny /tmp/** rwklx,
