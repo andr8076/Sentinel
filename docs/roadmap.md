@@ -12,6 +12,13 @@ foundation, simulation-only) and an implemented Stage 2 containment
 passed because it requires a disposable VM; see
 [containment](containment.md). No live host has been changed.
 
+**Current priority is Stage 2 containment.** Stage 3 simulation results are
+preliminary. Resume recovery work after validating role isolation. Stage 3
+covers independent recovery without AI, including file backups, permission
+preservation, Btrfs snapshots where supported, interruption detection,
+automatic rollback and emergency disable. Broker integration for controlled
+execution belongs to Stage 4.
+
 ## Stage 1 — Security foundation (including 1B) — *complete*
 
 **Purpose.** Default-deny policy evaluation, strict intake, trust separation,
