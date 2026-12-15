@@ -113,7 +113,7 @@ profile sentinel-inference flags=(attach_disconnected,mediate_deleted) {
   /usr/bin/sentinel-worker rix,
   owner /proc/self/attr/current w,
   owner /proc/[0-9]*/attr/current w,
-  change_profile -> sentinel-inference-worker,
+  change_profile -> &sentinel-inference-worker,
 
   # No direct read access to any synthetic fixture or policy/evidence tree
   # outside the inner sandbox.  The worker probe matrix is not the only

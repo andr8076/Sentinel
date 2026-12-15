@@ -114,7 +114,7 @@ profile sentinel-broker flags=(attach_disconnected,mediate_deleted) {
   /usr/bin/sentinel-worker rix,
   owner /proc/self/attr/current w,
   owner /proc/[0-9]*/attr/current w,
-  change_profile -> sentinel-broker-worker,
+  change_profile -> &sentinel-broker-worker,
 
   # Broker is the only role allowed to read policy and evidence, and it may
   # read only these exact synthetic trees outside the inner sandbox.
