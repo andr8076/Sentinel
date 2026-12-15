@@ -1,6 +1,6 @@
 # Sentinel — Durability, Restart and Trusted Time (Stage 1B design note)
 
-**Status: design only.** Nothing in this document is implemented. Stage 1B
+**Production design.** A separate simulation covers a subset of replay. Stage 1B
 performs no persistent host writes, by design; this note exists so that the
 gaps are explicit, the target design is reviewable, and the stages that depend
 on it have concrete prerequisites.
@@ -132,3 +132,20 @@ intervenes. Stage 1B already denies a reading that moves backwards
   approval expiry on a real host.
 - Until then the prototype stays simulation-only: its in-memory limits are
   acceptable precisely because nothing it does can outlive the process.
+
+## Simulation
+
+`src/sentinel/recovery.py` models a single demo-app configuration restore.
+Each record binds the phase, transaction digest, approval digest and hashes
+of the original and desired bytes. Start with GENESIS and hash the previous
+binary digest concatenated with canonical JSON for each record. Supply the
+count and final hex digest from a separate trusted source. Tests compute
+these from fixtures. There is no independent storage yet.
+
+An open BEGIN blocks another transaction. A verified observation of the
+old bytes proposes ABORT, the new bytes propose COMMIT, and anything else
+keeps the target blocked. Replay the extended journal against its new anchor
+before considering the transaction closed. Both outcomes spend the approval.
+The broker remains unchanged. This model performs no writes, verification
+of caller identity, snapshot restoration, production policy checks or clock
+recovery. Passing these tests cannot enable execution.

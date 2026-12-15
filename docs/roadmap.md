@@ -1,8 +1,9 @@
 # Sentinel — Roadmap (12 stages) and Current Limitations
 
-Sentinel is developed in twelve gated stages. A stage is entered only when the
-prerequisites of the stages before it are met and its own test gate has
-passed. **Automated repairs are in scope**: they arrive at the gates that make
+Sentinel is developed in twelve gated stages. Production progression requires all
+preceding gates. Isolated simulation work may proceed before those gates
+pass. Sentinel runs natively on Linux. A disposable VM is a test environment
+for the current production validation harness. **Automated repairs are in scope**: they arrive at the gates that make
 them safe (Stage 9 for approved predefined recipes, Stage 10 for
 AI-generated patches and configuration under bounded privileges). They are
 delayed, not prohibited. The repository contains Stage 1B (security
@@ -85,6 +86,8 @@ real `sentinel@<role>.service` template for every role. Installation/removal
 scripts were not executed on the build host.
 
 ## Stage 3 — Recovery engine
+
+**Simulation in progress.** See [journal replay](durability.md#simulation).
 
 **Purpose.** Every future change can be undone, including after power loss.
 
