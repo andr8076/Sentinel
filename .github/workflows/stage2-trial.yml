@@ -52,6 +52,17 @@ jobs:
       - name: Run regression suite
         if: success()
         run: |
+          # Standalone tests run only after the actual seven-role gate.
+          # Ubuntu restricts userns for otherwise unconfined processes.
+          # Scope the test exception to this VM's root-owned pinned binary.
+          cat > "$RUNNER_TEMP/standalone-bwrap" <<'AA'
+          abi <abi/4.0>,
+          profile sentinel-standalone-test /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          AA
+          sudo apparmor_parser -a "$RUNNER_TEMP/standalone-bwrap"
+          trap 'sudo apparmor_parser -R "$RUNNER_TEMP/standalone-bwrap"' EXIT
           /usr/bin/python3 -m unittest discover -s tests -v > "$RUNNER_TEMP/suite" 2>&1 || {
             grep -E '^FAIL:|^ERROR:|skipped ' "$RUNNER_TEMP/suite" | head -30 || true
             grep 'AssertionError:' "$RUNNER_TEMP/suite" | head -1 | tail -c 700 || true
@@ -61,3 +72,4 @@ jobs:
             exit 1
           }
           tail -4 "$RUNNER_TEMP/suite"
+          grep -qx OK "$RUNNER_TEMP/suite"

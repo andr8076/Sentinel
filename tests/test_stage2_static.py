@@ -29,6 +29,8 @@ UNIT = DEPLOY / "systemd" / "sentinel@.service"
 INSTALL = DEPLOY / "install-stage2.sh"
 REMOVE = DEPLOY / "remove-stage2.sh"
 SECCOMP_HEADER = Path("/usr/include/asm/unistd_64.h")
+if not SECCOMP_HEADER.exists():
+    SECCOMP_HEADER = Path("/usr/include/x86_64-linux-gnu/asm/unistd_64.h")
 
 
 class ProfileAndManifestTests(unittest.TestCase):
