@@ -439,7 +439,9 @@ def main() -> None:
     if profile["production"]:
         # Confirm that only the four task files are exposed and that
         # Landlock and the stacked profile seal the bootstrap label interface.
-        if set(os.listdir("/proc/self")) != {"attr", "status", "mountinfo", "cgroup"}:
+        if (os.listdir("/proc") != ["self"]
+                or set(os.listdir("/proc/self")) != {"attr", "status", "mountinfo", "cgroup"}
+                or os.listdir("/proc/self/attr") != ["current"]):
             _fail("unexpected proc layout")
         try:
             fd = os.open("/proc/self/attr/current", os.O_WRONLY | os.O_CLOEXEC)

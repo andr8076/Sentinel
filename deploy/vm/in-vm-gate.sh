@@ -195,6 +195,7 @@ user = pwd.getpwnam(account)
 group = grp.getgrnam(account)
 expect(user.pw_gid == group.gr_gid, f"{role}: wrong primary group")
 validate_identity(status, user.pw_uid, group.gr_gid)
+expect(status.get("pid") == 1, f"{role}: expected namespace init")
 expect(status.get("no_new_privs") == "1", f"{role}: NoNewPrivs is not 1")
 expect(status.get("seccomp") == "2", f"{role}: seccomp filter mode is not active")
 expect(int(status.get("seccomp_filters", 0)) >= 2, f"{role}: stacked seccomp filters missing")
@@ -238,6 +239,10 @@ StandardError=file:$gate_dir/err.txt
 EOF
   systemctl daemon-reload
   systemd-analyze verify "sentinel@$role.service"
+  for setting in ProtectKernelLogs ProtectKernelTunables NoNewPrivileges PrivateNetwork; do
+    [ "$(systemctl show "sentinel@$role.service" -p "$setting" --value)" = yes ] \
+      || fail "$role: required systemd control missing: $setting"
+  done
   rm -f "$gate_dir/out.json" "$gate_dir/err.txt"
   rc=0
   systemctl start --wait "sentinel@$role.service" || rc=$?

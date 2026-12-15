@@ -1,8 +1,4 @@
-# STAGE 2B APPARMOR DESIGN ONLY - NOT LOADED OR VALIDATED ON THE BUILD HOST.
-# Untrusted worker profile for role: verify; selected only by the trusted
-# The private executable path selects the role-specific worker profile.
-# bootstrap capabilities and no mount/user-namespace/network permission; the
-# worker's stacked seccomp filter removes those syscalls as well.
+# Stage 2 stacked worker policy. Trusted entry verifies both labels before dispatch.
 abi <abi/4.0>,
 
 profile sentinel-verify-worker flags=(attach_disconnected,mediate_deleted) {
@@ -26,7 +22,9 @@ profile sentinel-verify-worker flags=(attach_disconnected,mediate_deleted) {
   /usr/bin/sentinel-worker mr,
   signal (receive) set=(kill, term) peer=unconfined,
   signal (receive) set=(kill, term) peer=sentinel-verify,
+  /proc/ r,
   /proc/self/ r,
+  /proc/self/attr/ r,
   owner /proc/self/{status,attr/current,mountinfo,cgroup} r,
   /usr/lib/** rml,
   /usr/lib64/** rml,

@@ -199,7 +199,7 @@ removes everything else. Stage 1's AST trip-wire
 grow process, network or file-write primitives that would need such
 confinement.
 
-### 5.3a Stage 2 containment proof — implemented (unprivileged), production unverified
+### 5.3a Stage 2 containment proof — verified on a hosted Ubuntu runner
 
 The Stage 2 prototype is a fixed launcher plus a fixed in-sandbox probe. A
 request can only select from closed probe operations; it cannot choose a role,

@@ -158,9 +158,18 @@ not Stage 2 deliverables.
   `systemd-vmspawn` and qemu; the guest gate starts the real
   `sentinel@<role>.service` template rather than only checking its text.
 
-`production_ready` is false and must stay false until the disposable-VM gate
-passes. The build host has no active AppArmor/SELinux, so production preflight
-correctly fails closed here.
+The launcher cannot certify deployment readiness. The hosted check validates
+the installed services on a disposable GitHub VM. It runs the guest gate
+directly and does not exercise the optional local vmspawn wrapper.
+
+The [combined run](https://github.com/andr8076/Sentinel/actions/runs/49639402909)
+also ran all 270 regression tests. Only after the seven-role check passes,
+the standalone tests temporarily load an Ubuntu user-namespace exception
+for the root-owned pinned Bubblewrap binary on that disposable VM. This
+profile is removed after testing and is never part of the installed policy.
+The launcher needs namespace bootstrap permissions including netlink for
+loopback setup. Its host capability sets remain empty. The worker has no
+network permission and both syscall filters reject namespace creation.
 
 ## 5. Disposable-VM production gate
 

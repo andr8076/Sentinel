@@ -67,8 +67,8 @@ PYTHONPATH=src python3 -m containment.launcher preflight \
 
 Details: [docs/containment.md](docs/containment.md). The unprivileged proof is
 **not** production enforcement; the full account/systemd/AppArmor gate runs
-only in a disposable VM and has not been run here. AppArmor profiles are
-design-only on this host.
+on a disposable GitHub runner. Use the Sentinel Stage 2 containment workflow
+to repeat the test without installing anything on your machine.
 
 ```sh
 # Production gate: disposable VM only; never run on the build host.
@@ -140,12 +140,12 @@ deploy/                  static systemd/AppArmor/install plan + synthetic fixtur
   install-stage2.sh      root-owned install plan (never run on the build host)
   systemd/sentinel@.service  no-autostart sandboxed unit template
   apparmor/sentinel-*    design-only per-role profiles
-  vm/stage2-vm-gate.sh   disposable-VM production gate (not run here)
+  vm/stage2-vm-gate.sh   optional local VM wrapper
 docs/
   design.md              architecture, data flow, decision codes, extension rules
   threat_model.md        assets, boundaries, adversaries, controls (current and planned)
   durability.md          what is not durable yet and the design that makes it durable
-  containment.md         Stage 2 proof, roles, deployment plan and unverified gates
+  containment.md         Stage 2 proof, roles, hosted validation and limits
   roadmap.md             the twelve gated stages with prerequisites and test gates
 ```
 

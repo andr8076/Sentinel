@@ -1,5 +1,6 @@
-name: Stage 2 disposable runner trial
+name: Sentinel Stage 2 containment
 on:
+  workflow_dispatch:
   push:
     branches: [stage2-hosted-trial-c1a1d8b]
 permissions:
@@ -73,3 +74,5 @@ jobs:
           }
           tail -4 "$RUNNER_TEMP/suite"
           grep -qx OK "$RUNNER_TEMP/suite"
+          sudo apparmor_parser -R "$RUNNER_TEMP/standalone-bwrap"
+          trap - EXIT

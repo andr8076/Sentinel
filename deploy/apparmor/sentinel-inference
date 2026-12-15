@@ -1,9 +1,4 @@
-# STAGE 2B APPARMOR DESIGN ONLY - NOT LOADED OR VALIDATED ON THE BUILD HOST.
-# Trusted launcher/bootstrap profile for role: inference; account/group: sentinel-inference:sentinel-inference
-# Attached by systemd AppArmorProfile=sentinel-inference.  There is deliberately no
-# attach path, so loading this profile does not auto-confine unrelated
-# /usr/bin/python3 processes.  The untrusted worker is transitioned to the
-# The private executable path selects the role-specific worker profile.
+# Stage 2 launcher policy. Trusted entry verifies both labels before dispatch.
 abi <abi/4.0>,
 
 profile sentinel-inference flags=(attach_disconnected,mediate_deleted) {
@@ -36,7 +31,9 @@ profile sentinel-inference flags=(attach_disconnected,mediate_deleted) {
   /usr/bin/python3* rix,
   signal (receive) set=(kill, term) peer=unconfined,
   signal (receive) set=(kill, term) peer=sentinel-inference,
+  /proc/ r,
   /proc/self/ r,
+  /proc/self/attr/ r,
   owner /proc/self/{status,attr/current,mountinfo,cgroup} r,
   /usr/lib/** rml,
   /usr/lib64/** rml,
