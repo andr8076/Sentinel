@@ -150,7 +150,7 @@ for path in /opt/sentinel/libexec /opt/sentinel/libexec/containment \
   check_owner_mode "$path" "root:root 555"
 done
 check_owner_mode /opt/sentinel "root:root 755"
-for path in /etc/sentinel /etc/sentinel/policy /etc/sentinel/evidence; do
+for path in /etc/sentinel/policy /etc/sentinel/evidence; do
   check_owner_mode "$path" "root:root 555"
 done
 check_owner_mode /etc/sentinel "root:root 755"
