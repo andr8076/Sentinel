@@ -35,6 +35,7 @@ profile sentinel-guardian flags=(attach_disconnected,mediate_deleted) {
   /usr/lib/** rml,
   /usr/lib64/** rml,
   /usr/bin/bwrap rix,
+  /dev/null rw,
   /etc/ld.so.cache r,
   /etc/localtime r,
   /etc/nsswitch.conf r,
@@ -46,12 +47,12 @@ profile sentinel-guardian flags=(attach_disconnected,mediate_deleted) {
 
   # Launcher preflight reads only these kernel-facility probes.  The broad
   # /proc/self/** rule was removed; only the exact files are granted.
-  /proc/self/status r,
-  /proc/self/attr/current r,
-  /proc/self/mountinfo r,
-  /proc/self/cgroup r,
-  /proc/self/fd/ r,
-  /proc/self/fd/** r,
+  owner /proc/[0-9]*/status r,
+  owner /proc/[0-9]*/attr/current r,
+  owner /proc/[0-9]*/mountinfo r,
+  owner /proc/[0-9]*/cgroup r,
+  owner /proc/[0-9]*/fd/ r,
+  owner /proc/[0-9]*/fd/** r,
   /proc/sys/kernel/seccomp/actions_avail r,
   /proc/sys/kernel/unprivileged_userns_clone r,
   /proc/sys/user/max_user_namespaces r,

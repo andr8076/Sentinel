@@ -534,6 +534,12 @@ def _runtime_paths() -> tuple[str, str, tuple[str, ...], tuple[str, ...]]:
         "/usr/lib/libffi.so.8",
         "/usr/lib64/ld-linux-x86-64.so.2",
     ]
+    # Ubuntu installs the same fixed SONAMEs in its multiarch directory.
+    multiarch = "/usr/lib/x86_64-linux-gnu"
+    if os.path.isfile(multiarch + "/libc.so.6"):
+        candidates = [multiarch + "/" + os.path.basename(path)
+                      if path.startswith("/usr/lib/") else path for path in candidates]
+        candidates.extend([multiarch + "/libz.so.1", multiarch + "/libexpat.so.1"])
     libs: list[str] = []
     for candidate in candidates:
         resolved = os.path.realpath(candidate)

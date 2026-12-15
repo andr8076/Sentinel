@@ -18,7 +18,13 @@ jobs:
           uname -r
           sudo cat /sys/kernel/security/lsm
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends apparmor apparmor-utils bubblewrap
+          sudo apt-get install -y --no-install-recommends apparmor apparmor-utils bubblewrap meson ninja-build libcap-dev libselinux1-dev libpython3.12
+          git init -q "$RUNNER_TEMP/bwrap"
+          git -C "$RUNNER_TEMP/bwrap" fetch --depth 1 https://github.com/containers/bubblewrap.git 719a4fd474d44b26906bcf2b1b0fb6eddd8d56d0
+          git -C "$RUNNER_TEMP/bwrap" checkout --detach FETCH_HEAD
+          meson setup "$RUNNER_TEMP/build" "$RUNNER_TEMP/bwrap" -Dman=disabled -Dbash_completion=disabled
+          ninja -C "$RUNNER_TEMP/build" bwrap
+          sudo install -m 0755 "$RUNNER_TEMP/build/bwrap" /usr/bin/bwrap
           /usr/bin/python3 --version
           bwrap --version
           systemctl --version
@@ -38,6 +44,6 @@ jobs:
           sudo journalctl -k -b --no-pager | grep -F 'apparmor="DENIED"' | tail -40 || true
           sudo python3 -I - <<'PY'
           import pathlib
-          for p in pathlib.Path('/run/sentinel-gate').glob('*/err.txt'):
-              print('worker diagnostic', ascii(p.read_bytes()[:1500]))
+          for p in pathlib.Path('/run/sentinel-gate').glob('*/*'):
+              print('worker diagnostic', ascii(p.read_bytes()[:3500]))
           PY
