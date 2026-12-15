@@ -10,7 +10,7 @@ delayed, not prohibited. The repository contains Stage 1B (security
 foundation, simulation-only) and an implemented Stage 2 containment
 **prototype**. The production gate passed on Ubuntu 24.04 in [GitHub run 49638465760](https://github.com/andr8076/Sentinel/actions/runs/49638465760).
 
-**Stage 3 recovery is next.** Existing simulation results are preliminary. Stage 3
+**Stage 3 passed the simulated recovery gate.** Stage 4 controlled execution is next. Stage 3
 covers independent recovery without AI, including file backups, permission
 preservation, Btrfs snapshots where supported, interruption detection,
 automatic rollback and emergency disable. Broker integration for controlled
@@ -85,10 +85,12 @@ missing. The Stage 1 suite remains unchanged and passes. The seven roles passed 
 
 ## Stage 3 — Recovery engine
 
-**Simulation in progress.** The single-target model supports [journal replay](durability.md#simulation),
-verified recovery points and [rollback across simulated restarts](durability.md#simulated-rollback).
-[Persistent simulation storage](durability.md#persistent-simulation-storage) supports process restarts.
-Independent anchoring and power-loss validation remain open.
+**Simulation gate passed on Btrfs.** The [GitHub runner](https://github.com/andr8076/Sentinel/actions/runs/49640863210)
+tested 17 abrupt guest power cuts and two recovery boots per case.
+The [recovery engine](durability.md#stage-3-recovery-engine) covers a single
+synthetic configuration, a package inventory, permission checks, automatic
+rollback, emergency disable and an external test witness. These results do
+not authorize live repairs or certify other filesystems.
 
 **Purpose.** Every future change can be undone, including after power loss.
 

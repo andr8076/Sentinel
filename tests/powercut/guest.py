@@ -6,12 +6,12 @@ import subprocess
 import sys
 
 import recovery_store as store
-from recovery_engine import CONFIG, PACKAGES, Recovery, image, read_file
+from recovery_engine import CONFIG, PACKAGES, Recovery, btrfs_snapshot, read_file
 from sentinel.recovery import RecoveryDenied
 
 root = Path("/work")
 target = root / "target"
-snap = root / "backup"
+snap = root / ("backup-" + "1"*64)
 stage = Path("/proc/cmdline").read_text().split("stage=")[1].split()[0]
 tx = "1" * 64
 approval = "2" * 64
@@ -39,9 +39,7 @@ def checkpoint(name):
 
 
 def snapshot():
-    subprocess.run(["/bin/btrfs", "subvolume", "snapshot", "-r", target, snap], check=True)
-    os.sync()
-    return snap
+    return btrfs_snapshot(root, tx)
 
 
 engine = Recovery(root, Remote(), checkpoint)

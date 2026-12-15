@@ -189,6 +189,49 @@ ignores them. This is a full rewrite per transition.
 Stop on any error. A failed directory sync can leave the new generation
 visible. Reconcile against independently retained evidence before retrying.
 Omitting the expected anchor checks local consistency only. A writer with
-directory access can replace the whole history. Independent anchor storage,
-hostile writer protection, hardware power-loss tests and broker integration
+directory access can replace the whole history. The Stage 3 harness keeps the witness on the runner outside the guest.
+A production trust service, physical hardware tests and broker integration
 remain open. Only synthetic configuration bytes belong here.
+
+## Stage 3 recovery engine
+
+`src/recovery_engine.py` operates on a trusted, disposable fixture tree.
+The single target is `target/demo.conf`. The engine snapshots the bytes
+and numeric owner, group and mode of this file and `target/packages.json`.
+The inventory is evidence only. A change to it blocks recovery. The engine
+never invokes a package manager. Only ordinary single-link files up to
+32 KiB each with safe modes fit this model. The combined encoded image
+must also fit the journal's 64 KiB snapshot limit. ACLs, extended attributes
+and arbitrary host paths are outside this fixture contract.
+
+The portable backup is part of BEGIN. On Btrfs the test also creates and
+checks a read-only subvolume snapshot before BEGIN. Restart restores from
+the journal, verifies readback, and records ABORT. Only an explicit matching
+transaction decision can commit the desired state. An existing rollback
+intent wins over a later approval. Unknown bytes or metadata block writes.
+The separate Stage 4 broker must authenticate decisions before live use.
+
+An administrator can place a DISABLED entry in the trusted root to stop
+new and resumed operations at the next check. This cannot cancel a rename
+already in progress. Remove the entry only after review, then restart.
+The fixture assumes exclusive access by cooperating writers. The root
+lock covers journal replay, backup, replacement, readback and reconciliation.
+
+### Witness and crash boundary
+
+The disposable guest sends journal generations over a private virtual
+serial connection. The runner durably stores an allowed pair consisting of
+the confirmed anchor and the prepared successor before acknowledging.
+When the guest reopens a valid checkpoint, the runner accepts only a member
+of that pair and narrows it to a single confirmed anchor. No effect begins
+until BEGIN is confirmed. This detects a rewound confirmed checkpoint in
+the simulation. The runner and guest code are trusted. A compromised guest
+or an attacker who controls both storage locations is outside this test.
+
+The Stage 3 recovery workflow builds a minimal Linux guest, with no network
+and only a blank Btrfs virtual disk. It stops QEMU without guest shutdown,
+boots the same disk twice, and compares terminal generation and contents.
+An external counter rejects repeat application. Cuts around rename may
+leave either adjacent generation visible. An uncommitted effect must be
+undone. A durable COMMIT must survive. VM power cuts do not model physical
+controller caches, disk failure, or loss of the external witness.

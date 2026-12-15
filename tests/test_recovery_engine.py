@@ -116,3 +116,15 @@ class RecoveryEngineTests(unittest.TestCase):
         fresh = Recovery(self.root, self.witness)
         fresh.restart(approve_after=self.args[0])
         self.assertEqual(image(self.target), self.old)
+
+    def test_existing_mode_drift_blocks_rollback(self):
+        self.engine.begin(*self.args)
+        self.config.chmod(0o600)
+        self.assertRaises(RecoveryDenied, self.engine.restart)
+        self.assertEqual(self.config.read_bytes(), b"new")
+
+    def test_capacity_reserved_before_change(self):
+        with patch("recovery_engine.MAX_RECORDS", 2):
+            self.assertRaises(RecoveryDenied, self.engine.begin, *self.args)
+        self.assertEqual(image(self.target), self.old)
+        self.assertEqual(store.recover(self.journal).state.record_count, 0)

@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import secrets
 import stat
+import subprocess
 
 import recovery_store as store
 from sentinel.jsonutil import canonical_json
@@ -70,6 +71,29 @@ def _write(directory, data, check, checkpoint):
             os.close(parent)
     finally:
         temp.unlink(missing_ok=True)
+
+
+def btrfs_snapshot(root, tx):
+    """Fixed demo target only. The caller must provision a trusted Btrfs tree."""
+    if type(tx) is not str or len(tx) != 64 or set(tx) - set("0123456789abcdef"):
+        raise RecoveryDenied("invalid snapshot identifier")
+    root = Path(root).resolve(strict=True)
+    target = root / "target"
+    original = image(target)
+    backup = root / ("backup-" + tx)
+    command = "/bin/btrfs"
+    options = dict(check=True, timeout=30, stdin=subprocess.DEVNULL,
+                   env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+    if not os.path.lexists(backup):
+        subprocess.run([command, "subvolume", "snapshot", "-r", target, backup], **options)
+    if not stat.S_ISDIR(backup.lstat().st_mode):
+        raise RecoveryDenied("invalid backup directory")
+    prop = subprocess.run([command, "property", "get", "-ts", backup, "ro"],
+                          stdout=subprocess.PIPE, **options)
+    if prop.stdout.strip() != b"ro=true" or image(backup) != original:
+        raise RecoveryDenied("invalid Btrfs snapshot")
+    subprocess.run([command, "filesystem", "sync", root], **options)
+    return backup
 
 
 class Recovery:
