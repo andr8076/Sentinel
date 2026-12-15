@@ -239,10 +239,8 @@ EOF
   systemctl daemon-reload
   systemd-analyze verify "sentinel@$role.service"
   rm -f "$gate_dir/out.json" "$gate_dir/err.txt"
-  set +e
-  systemctl start --wait "sentinel@$role.service"
-  rc=$?
-  set -e
+  rc=0
+  systemctl start --wait "sentinel@$role.service" || rc=$?
   # `--wait` should block until the simple service exits, but settle
   # explicitly with a bounded poll and consult the unit's failed state so a
   # nonzero worker exit cannot be mistaken for a successful start job.
@@ -254,7 +252,6 @@ EOF
     esac
   done
   if [ "$rc" -ne 0 ] || systemctl is-failed --quiet "sentinel@$role.service"; then
-    [ -f "$gate_dir/err.txt" ] && cat "$gate_dir/err.txt" >&2
     fail "sentinel@$role.service failed (rc=$rc, state=$(systemctl is-active "sentinel@$role.service" 2>/dev/null || true))"
   fi
   [ -s "$gate_dir/out.json" ] || fail "sentinel@$role.service produced no output"

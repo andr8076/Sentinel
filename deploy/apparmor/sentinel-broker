@@ -86,6 +86,11 @@ profile sentinel-broker flags=(attach_disconnected,mediate_deleted) {
   network netlink raw,
   capability net_admin,
   capability setpcap,
+  # Directory creation on the user-owned tmpfs after pivot_root.
+  owner /proc/ rw,
+  owner /bindfile?????? rw,
+  owner /oldroot/proc/[0-9]*/mounts r,
+  owner /proc/[0-9]*/mounts r,
   /newroot/ rw,
   /newroot/** rw,
   /oldroot/ rw,
