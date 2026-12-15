@@ -89,7 +89,8 @@ scripts were not executed on the build host.
 
 **Simulation in progress.** The single-target model supports [journal replay](durability.md#simulation),
 verified recovery points and [rollback across simulated restarts](durability.md#simulated-rollback).
-Durable storage and power-loss validation remain open.
+[Persistent simulation storage](durability.md#persistent-simulation-storage) supports process restarts.
+Independent anchoring and power-loss validation remain open.
 
 **Purpose.** Every future change can be undone, including after power loss.
 

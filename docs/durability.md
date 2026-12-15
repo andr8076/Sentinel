@@ -168,3 +168,27 @@ recovery. Passing these tests cannot enable execution.
 All states passed to these helpers must come from trusted replay. Callers
 model persistence and verification in memory. An older reader rejects the
 new ROLLBACK phase. No live broker or storage path uses this protocol.
+
+## Persistent simulation storage
+
+The separate Linux module `src/recovery_store.py` persists synthetic demo-app
+state. Use a dedicated, pre-existing, durable 0700 directory under trusted
+ancestors on a local filesystem. Provision once with initialize(directory).
+On restart call recover(directory, expected_anchor). Never initialize to
+repair a missing checkpoint. Supply the returned anchor to append along
+with a record and, for BEGIN only, the recovery point.
+
+Each writer locks the directory, verifies the previous generation and
+replays the proposed journal. It writes the complete history and active
+snapshot to a private 0600 file, syncs it, atomically replaces the previous
+checkpoint, syncs the directory and reads back the result. The 2 MiB limit
+bounds each generation. Terminal records drop the active snapshot. Crashes
+can leave private .pending-* files containing synthetic data. Recovery
+ignores them. This is a full rewrite per transition.
+
+Stop on any error. A failed directory sync can leave the new generation
+visible. Reconcile against independently retained evidence before retrying.
+Omitting the expected anchor checks local consistency only. A writer with
+directory access can replace the whole history. Independent anchor storage,
+hostile writer protection, hardware power-loss tests and broker integration
+remain open. Only synthetic configuration bytes belong here.
