@@ -11,7 +11,8 @@ profile sentinel-verify flags=(attach_disconnected,mediate_deleted) {
   # trusted launcher before it enters the unprivileged sandbox.
   deny /home/** rwklx,
   deny /root/** rwklx,
-  deny /tmp/** rwklx,
+  # PrivateTmp plus a fresh tmpfs. Other temporary paths remain default-denied.
+  /tmp/{newroot,oldroot}/ rw,
   deny /opt/sentinel/** wklx,
   deny /etc/sentinel/** wklx,
   deny /dev/dri/** rwklx,
