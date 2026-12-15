@@ -299,3 +299,13 @@ label when procfs rejects a read. This provides no production evidence.
 The launcher always reports `vm_validated`, `deployment_ready` and
 `production_ready` as false. A VM pass is external evidence for the
 tested build. No trusted deployment validation record is implemented yet.
+
+### Host verdict handling
+
+The host needs Python 3, GNU timeout and the VM tooling above. The wrapper
+limits vmspawn to 15 minutes with a 30-second shutdown grace period.
+A passing run requires both a zero exit status and a regular result.txt
+containing exactly one STAGE2-GATE-PASS line with a final newline.
+The private result directory is printed before boot. Treat its contents
+as guest data. The wrapper never prints guest log files to the host terminal.
+This check assumes a trusted test image and cannot authenticate guest claims.

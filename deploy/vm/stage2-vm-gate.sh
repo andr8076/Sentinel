@@ -115,8 +115,7 @@ for extra in "$LINUX" "$INITRD"; do
 done
 
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-mkdir -p /tmp/opencode
-RESULT_DIR="$(mktemp -d /tmp/opencode/sentinel-stage2-gate.XXXXXX)"
+RESULT_DIR="$(mktemp -d /var/tmp/sentinel-stage2-gate.XXXXXX)"
 chmod 0700 "$RESULT_DIR"
 
 # Bind the repository to /mnt and the result directory to /var/tmp.  Both
@@ -146,24 +145,14 @@ fi
 echo "stage2-vm-gate: booting disposable VM ephemerally; repository is read-only at /mnt."
 echo "stage2-vm-gate: host result directory: $RESULT_DIR"
 set +e
-systemd-vmspawn "${VM_ARGS[@]}" -- /bin/bash /mnt/deploy/vm/in-vm-gate.sh
+timeout --kill-after=30s 15m systemd-vmspawn "${VM_ARGS[@]}" -- /bin/bash /mnt/deploy/vm/in-vm-gate.sh
 vm_rc=$?
 set -e
 
-RESULT_FILE="$RESULT_DIR/result.txt"
-LOG_FILE="$RESULT_DIR/gate.log"
-if [ -f "$RESULT_FILE" ] && grep -q '^STAGE2-GATE-PASS' "$RESULT_FILE"; then
+# Guest-controlled logs stay on disk. Do not stream them to a root terminal.
+if python3 -I -S "$REPO_ROOT/deploy/vm/check-result.py" "$RESULT_DIR" "$vm_rc"; then
   echo "stage2-vm-gate: in-VM production gate PASSED."
-  [ -f "$LOG_FILE" ] && tail -n 40 "$LOG_FILE"
   exit 0
 fi
-
-echo "stage2-vm-gate: in-VM production gate did NOT pass (vmspawn rc=$vm_rc)." >&2
-if [ -f "$RESULT_FILE" ]; then
-  cat "$RESULT_FILE" >&2
-elif [ -f "$LOG_FILE" ]; then
-  tail -n 80 "$LOG_FILE" >&2
-else
-  echo "stage2-vm-gate: no result file; check the VM image, kernel/initrd, console and systemd boot." >&2
-fi
+echo "stage2-vm-gate: missing or invalid verdict, or VM failure (vmspawn rc=$vm_rc)." >&2
 exit 1
