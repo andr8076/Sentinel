@@ -119,7 +119,7 @@ class AuditLog:
         record = {"seq": len(self._records), "event": event, **fields}
         digest = _record_hash(self._chain[-1], record)
         sealed = MappingProxyType({**record, "hash": digest})
-        encoded_size = len(canonical_json(dict(sealed)).encode("utf-8"))
+        encoded_size = len(canonical_json(dict(sealed)))
         if len(self._records) >= self._max_records or self._used_bytes + encoded_size > self._max_bytes:
             # Saturation is permanent and fail closed: no eviction, because
             # dropping old records would silently weaken replay detection.

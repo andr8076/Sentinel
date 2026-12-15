@@ -286,3 +286,16 @@ trees, and removes spools/accounts only with `--purge`/`--purge-accounts`.
 
 The repository's own `README`, Stage 1 suite and simulation-only invariant are
 preserved. No commit or push is part of this stage.
+
+### Interpreting VM results
+
+The launcher reports a successful production-mode probe as
+`runtime_enforcement=production-candidate`. The guest checks the role and
+the enforcing `sentinel-<role>-worker` label for each response. Missing
+label data fails this check, even if the launcher passed preflight.
+On a host without AppArmor the unprivileged probe can report an empty
+label when procfs rejects a read. This provides no production evidence.
+
+The launcher always reports `vm_validated`, `deployment_ready` and
+`production_ready` as false. A VM pass is external evidence for the
+tested build. No trusted deployment validation record is implemented yet.

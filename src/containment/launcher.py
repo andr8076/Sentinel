@@ -1250,6 +1250,14 @@ def run_contained(
         and worker_response is not None
         and worker_response.get("role") == role
     )
+    if runtime_ok and mode == "production":
+        status = worker_response.get("status")
+        runtime_ok = (
+            worker_response.get("ok") is True
+            and isinstance(status, dict)
+            and status.get("apparmor_label") == profile.worker_apparmor_profile
+            and status.get("apparmor_mode") == "enforce"
+        )
     if runtime_ok:
         runtime_enforcement = "unprivileged-poc" if mode != "production" else "production-candidate"
     else:

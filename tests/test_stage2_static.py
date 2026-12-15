@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -213,7 +214,12 @@ class DeploymentArtifactTests(unittest.TestCase):
         for role, profile in profiles.ROLES.items():
             with self.subTest(role=role):
                 text = (profile_dir / profile.apparmor_profile).read_text(encoding="utf-8")
-                self.assertIn(f"profile {profile.apparmor_profile} /usr/bin/python3", text)
+                worker = (profile_dir / profile.worker_apparmor_profile).read_text()
+                self.assertIn(f"profile {profile.apparmor_profile} flags=", text)
+                self.assertIn(f"change_profile -> {profile.worker_apparmor_profile},", text)
+                self.assertIn(f"profile {profile.worker_apparmor_profile} flags=", worker)
+                self.assertNotIn("complain", worker)
+                self.assertNotRegex(worker, r"(?m)^\s*(network|userns|change_profile|mount|capability)\b")
                 self.assertNotIn("complain", text)
                 self.assertNotRegex(text, r"(?m)\b(ux|Ux|px|Px)\s*,")
                 self.assertNotRegex(text, r"(?m)^\s*network\s+inet")
@@ -224,13 +230,13 @@ class DeploymentArtifactTests(unittest.TestCase):
                 self.assertIn("/usr/bin/python3* rix,", text)
                 if role == "broker":
                     self.assertIn("/etc/sentinel/policy/policy.json r,", text)
-                    self.assertIn("/data/evidence/** r,", text)
+                    self.assertIn("/data/evidence/** r,", worker)
                 else:
-                    self.assertIn("deny /data/** rwklx,", text)
+                    self.assertIn("deny /data/** rwklx,", worker)
                     self.assertIn("deny /etc/sentinel/policy/** rwklx,", text)
                 if role == "inference":
                     self.assertNotRegex(text, r"(?m)^\s*/var/lib/sentinel/[^ ]+\s+rwk,")
-                    self.assertIn("no GPU and no write spool", text)
+                    self.assertNotIn("/var/lib/sentinel/inference/", worker)
 
     def test_vm_gate_is_a_real_disposable_vm_harness(self) -> None:
         host_script = DEPLOY / "vm" / "stage2-vm-gate.sh"
@@ -328,11 +334,21 @@ class SyscallPolicyTests(unittest.TestCase):
                 self.assertFalse(report["ok"], label)
                 self.assertTrue(report["failures"], label)
 
-    def test_production_preflight_requires_nnp_caps_nonroot_and_enforce(self) -> None:
+    @patch("grp.getgrnam")
+    @patch("pwd.getpwnam")
+    def test_production_preflight_requires_nnp_caps_nonroot_and_enforce(self, user, group) -> None:
+        user.return_value.pw_uid = user.return_value.pw_gid = 1000
+        user.return_value.pw_dir = "/nonexistent"
+        user.return_value.pw_shell = "/usr/sbin/nologin"
+        group.return_value.gr_gid = 1000
+        group.return_value.gr_mem = []
         base = launcher.probe_platform()
         complete = dataclasses.replace(
             base,
-            euid=1000,
+            euid=1000, real_uid=1000, effective_uid=1000, saved_uid=1000,
+            real_gid=1000, effective_gid=1000, saved_gid=1000, groups=(1000,),
+            identity_issues=(), apparmor_current_label="sentinel-broker",
+            apparmor_current_mode="enforce",
             no_new_privs=True,
             caps_zero=True,
             active_mac="apparmor",
@@ -342,12 +358,18 @@ class SyscallPolicyTests(unittest.TestCase):
         )
         report = launcher.evaluate_preflight("broker", "production", complete, layout_issues=())
         self.assertTrue(report["ok"], report["failures"])
-        self.assertTrue(report["production_ready"])
+        self.assertTrue(report["preflight_ok"])
+        self.assertIs(report["production_ready"], False)
+        self.assertIs(report["deployment_ready"], False)
+        self.assertIs(report["vm_validated"], False)
         for label, changed in (
             ("root", dataclasses.replace(complete, euid=0)),
             ("nnp", dataclasses.replace(complete, no_new_privs=False)),
             ("caps", dataclasses.replace(complete, caps_zero=False)),
-            ("complain", dataclasses.replace(complete, apparmor_enforcing_profiles=())),
+            ("complain", dataclasses.replace(complete, apparmor_current_mode="complain")),
+            ("wrong-role", dataclasses.replace(complete, apparmor_current_label="sentinel-audit")),
+            ("extra-group", dataclasses.replace(complete, groups=(1000, 998))),
+            ("saved-root", dataclasses.replace(complete, saved_uid=0)),
             ("layout", complete),
         ):
             with self.subTest(label=label):

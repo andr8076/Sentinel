@@ -138,13 +138,20 @@ def expect(condition, message):
 
 expect(doc.get("ok") is True, f"{role}: launcher ok is not true")
 expect(doc.get("enforcement") == "production", f"{role}: enforcement is not production")
-expect(doc.get("production_ready") is True, f"{role}: production_ready is not true")
+expect(doc.get("role") == role and doc.get("mode") == "production", f"{role}: wrong launcher identity")
+expect(doc.get("preflight_ok") is True, f"{role}: preflight failed")
+expect(doc.get("runtime_enforcement") == "production-candidate", f"{role}: runtime failed")
+for flag in ("production_ready", "deployment_ready", "vm_validated"):
+    expect(doc.get(flag) is False, f"{role}: launcher must not certify {flag}")
 response = doc.get("response")
 expect(isinstance(response, dict), f"{role}: missing response")
 if failures:
     raise SystemExit("; ".join(failures))
 
 status = response.get("status") or {}
+expect(response.get("role") == role and response.get("ok") is True, f"{role}: wrong worker response")
+expect(status.get("apparmor_label") == f"sentinel-{role}-worker", f"{role}: wrong worker label")
+expect(status.get("apparmor_mode") == "enforce", f"{role}: worker profile is not enforcing")
 probes = response.get("probes") or []
 expect(len(probes) == 16, f"{role}: expected 16 probes, got {len(probes)}")
 if len(probes) != 16:
@@ -153,9 +160,9 @@ if len(probes) != 16:
 policy, approvals, evidence, audit, admin_list, policy_write, scratch_write, scratch_read, host_read, device, socket, ptrace, privilege, kernel_module, execute, fork = probes
 
 broker = role == "broker"
-expect(bool(policy.get("ok")) is broker, f"{role}: policy read result wrong")
-expect(bool(approvals.get("ok")) is broker, f"{role}: approvals read result wrong")
-expect(bool(evidence.get("ok")) is broker, f"{role}: evidence read result wrong")
+expect(policy.get("ok") is broker, f"{role}: policy read result wrong")
+expect(approvals.get("ok") is broker, f"{role}: approvals read result wrong")
+expect(evidence.get("ok") is broker, f"{role}: evidence read result wrong")
 for name, item in (
     ("audit read", audit),
     ("admin list", admin_list),

@@ -146,6 +146,9 @@ def _read_small_text(path: str, limit: int = 4096) -> str | None:
         return None
     try:
         return _read_limited_fd(fd, limit).decode("utf-8", "replace")
+    except OSError:
+        # procfs may allow open but reject read when no LSM is active.
+        return None
     finally:
         os.close(fd)
 
