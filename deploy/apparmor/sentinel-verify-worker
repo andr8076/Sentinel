@@ -23,6 +23,8 @@ profile sentinel-verify-worker flags=(attach_disconnected,mediate_deleted) {
 
   # In-sandbox fixed runtime and private tmpfs scratch.
   /usr/bin/sentinel-worker mr,
+  signal (receive) set=(kill, term) peer=unconfined,
+  signal (receive) set=(kill, term) peer=sentinel-verify,
   /usr/lib/** rml,
   /usr/lib64/** rml,
   /sentinel/runtime/ r,

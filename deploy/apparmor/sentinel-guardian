@@ -32,6 +32,8 @@ profile sentinel-guardian flags=(attach_disconnected,mediate_deleted) {
   /opt/sentinel/libexec/containment/ r,
   /opt/sentinel/libexec/containment/** r,
   /usr/bin/python3* rix,
+  signal (receive) set=(kill, term) peer=unconfined,
+  signal (receive) set=(kill, term) peer=sentinel-guardian,
   /usr/lib/** rml,
   /usr/lib64/** rml,
   /usr/bin/bwrap rix,
@@ -70,6 +72,11 @@ profile sentinel-guardian flags=(attach_disconnected,mediate_deleted) {
   # in-sandbox stacked seccomp filter remove every one of these privileges.
   # They are required by bubblewrap to create the fixed namespaces/mounts and
   # its setup socketpair; they are not available to the untrusted worker.
+  # Namespace metadata lookup for the launcher-owned child under hidepid.
+  # The unit retains an empty host capability bounding set.
+  capability sys_ptrace,
+  signal (send) set=(kill, term) peer=sentinel-guardian,
+  signal (send) set=(kill, term) peer=sentinel-guardian-worker,
   capability sys_admin,
   ptrace (read, readby) peer=sentinel-guardian,
   userns,
