@@ -1,10 +1,16 @@
 # Sentinel — Stage 2 Containment
 
-Status: **prototype implemented; production gate NOT passed.** The repository
-contains a real kernel-backed unprivileged proof and a static production
-installation plan. Nothing in Stage 2 has been installed, enabled or started
-on a live host, and no real service, account, LSM profile or firewall has been
-changed. Stage 1 remains simulation-only. Stage 2 does not add a repair
+Status: **production gate passed on Ubuntu 24.04** in [GitHub run 49638465760](https://github.com/andr8076/Sentinel/actions/runs/49638465760). All seven roles ran inside a disposable hosted VM. This validates the tested configuration only.
+
+Production keeps ProtectKernelTunables and ProtectKernelLogs enabled. Bubblewrap
+uses the worker as PID 1 and binds individual task files instead of mounting
+procfs. The trusted entry stacks the role-specific AppArmor profile through
+attr/current before Landlock seals write access. Both profiles must enforce.
+Namespace creation is denied by the seccomp allowlist and worker AppArmor
+profile. Entry requires unshare(CLONE_NEWUSER) to fail with EPERM.
+The unprivileged proof retains Bubblewrap's native namespace switches.
+
+Stage 1 remains simulation-only. Stage 2 does not add a repair
 executor, host observation, network service, model integration or GPU access.
 
 > The unprivileged bubblewrap proof demonstrates kernel controls on this host.
@@ -156,7 +162,7 @@ not Stage 2 deliverables.
 passes. The build host has no active AppArmor/SELinux, so production preflight
 correctly fails closed here.
 
-## 5. Disposable-VM production gate (not run here)
+## 5. Disposable-VM production gate
 
 A full account/systemd/AppArmor separation cannot be validated on this host
 without root, live account changes and enabling an LSM. Do **not** run these

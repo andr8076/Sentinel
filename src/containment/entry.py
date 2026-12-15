@@ -436,6 +436,19 @@ def main() -> None:
     applied_rlimits = _apply_rlimits(limits)
     handled_mask = _apply_landlock(read_paths, write_path)
     _install_no_exec_filter(no_exec_hex)
+    if profile["production"]:
+        # Confirm that only the four task files are exposed and that
+        # Landlock and the stacked profile seal the bootstrap label interface.
+        if set(os.listdir("/proc/self")) != {"attr", "status", "mountinfo", "cgroup"}:
+            _fail("unexpected proc layout")
+        try:
+            fd = os.open("/proc/self/attr/current", os.O_WRONLY | os.O_CLOEXEC)
+        except OSError as exc:
+            if exc.errno not in (errno.EPERM, errno.EACCES, errno.EROFS):
+                _fail("unexpected label access error")
+        else:
+            os.close(fd)
+            _fail("worker can write its security label")
 
     # Re-check the mandatory kernel controls after stacking the second filter.
     fields = _status_fields()

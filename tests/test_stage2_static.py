@@ -386,10 +386,10 @@ class SyscallPolicyTests(unittest.TestCase):
 
 
 class DocumentationAccuracyTests(unittest.TestCase):
-    def test_containment_doc_states_production_incomplete_and_limitations(self) -> None:
+    def test_containment_doc_states_hosted_validation_and_limitations(self) -> None:
         text = (ROOT / "docs" / "containment.md").read_text(encoding="utf-8").lower()
         for required in (
-            "production gate not passed",
+            "production gate passed on ubuntu 24.04",
             "unprivileged",
             "not production",
             "disposable vm",
@@ -406,12 +406,12 @@ class DocumentationAccuracyTests(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         readme_flat = re.sub(r"\s+", " ", readme)
         self.assertIn("docs/containment.md", readme)
-        self.assertIn("production gate remains incomplete", readme_flat)
+        self.assertIn("production gate passed on ubuntu 24.04", readme_flat.lower())
         threat = re.sub(r"\s+", " ", (ROOT / "docs" / "threat_model.md").read_text(encoding="utf-8"))
         self.assertIn("Stage 2 containment", threat)
-        self.assertIn("production gate is incomplete", threat.lower())
+        self.assertIn("production gate passed on ubuntu 24.04", threat.lower())
         roadmap = re.sub(r"\s+", " ", (ROOT / "docs" / "roadmap.md").read_text(encoding="utf-8"))
-        self.assertIn("production gate incomplete", roadmap)
+        self.assertIn("production gate passed on ubuntu 24.04", roadmap.lower())
         self.assertNotIn("Tamper-evident audit", readme)
 
 

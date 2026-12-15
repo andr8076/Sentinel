@@ -35,6 +35,7 @@ profile sentinel-audit flags=(attach_disconnected,mediate_deleted) {
   /usr/bin/python3* rix,
   signal (receive) set=(kill, term) peer=unconfined,
   signal (receive) set=(kill, term) peer=sentinel-audit,
+  /proc/self/ r,
   owner /proc/self/{status,attr/current,mountinfo,cgroup} r,
   /usr/lib/** rml,
   /usr/lib64/** rml,

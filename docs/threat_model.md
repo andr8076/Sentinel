@@ -7,8 +7,7 @@ Stage 1B refinements) and the Stage 2 containment prototype actually verify
 from what must be in place before any host integration (see
 [roadmap](roadmap.md) and [containment](containment.md)). Stage 1 has no
 authority over a host. Stage 2 adds a real unprivileged kernel containment
-proof and a static production deployment plan, but no account/systemd/AppArmor
-production gate has passed and no live host has been changed. Host-level
+proof. The production gate passed on Ubuntu 24.04 in [GitHub run 49638465760](https://github.com/andr8076/Sentinel/actions/runs/49638465760). Host-level
 controls remain deployment prerequisites, not claims about the prototype.
 
 ## 1. Security goals
@@ -134,7 +133,7 @@ network listener) but may control content Sentinel reads.
 | Network/socket, ptrace, process creation, mount/unshare, modules, privilege/capability change | Stage 2 seccomp allowlist + stacked denylist | denied (`EPERM`/kill); no host sockets or inherited descriptors |
 | Resource exhaustion / output flooding / hanging probe | Stage 2 rlimits + launcher bounds | bounded CPU/AS/FSIZE/NOFILE/NPROC, 64 KiB output, 2.5 s wall timeout, process-group kill |
 | Missing MAC/seccomp/Landlock/userns/bwrap control | Stage 2 preflight | production/proof fails closed; no silent fallback |
-| Production account/systemd/AppArmor separation assumed from the unprivileged proof | Stage 2 gate | explicitly unverified; disposable-VM gate required, production marked incomplete until it passes |
+| Production account/systemd/AppArmor separation assumed from the unprivileged proof | Stage 2 gate | verified separately on the hosted runner only |
 | Poisoned policy written by the administrator's account | policy loader | fails closed: invalid, lenient or protected rules refuse to load |
 
 ## 5. Controls
@@ -222,7 +221,7 @@ NPROC/STACK/CORE limits, bounded input/output and wall timeout.
 Not verified and therefore not claimed: dedicated account/UID separation,
 systemd unit sandboxing, AppArmor profile behavior, real policy/evidence access
 under production accounts, durable audit/replay and any repair effect. The
-production gate is incomplete until the disposable-VM harness passes. The proof
+production gate passed on a disposable runner. The proof
 shares the host kernel and does not protect against kernel or GPU-driver bugs;
 Stage 2 grants inference no GPU at all (Stage 7). The production unit permits
 the user/mount/PID/net/IPC/UTS/cgroup namespaces bubblewrap needs, but the

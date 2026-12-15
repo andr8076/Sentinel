@@ -49,3 +49,12 @@ jobs:
           for p in pathlib.Path('/run/sentinel-gate').glob('*/*'):
               print('worker diagnostic', ascii(p.read_bytes()[:3500]))
           PY
+      - name: Run regression suite
+        if: success()
+        run: |
+          /usr/bin/python3 -m unittest discover -s tests -q > "$RUNNER_TEMP/suite" 2>&1 || {
+            head -24 "$RUNNER_TEMP/suite" | cut -c1-400
+            tail -4 "$RUNNER_TEMP/suite" | cut -c1-400
+            exit 1
+          }
+          tail -4 "$RUNNER_TEMP/suite"

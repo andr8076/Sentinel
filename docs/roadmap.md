@@ -8,12 +8,9 @@ them safe (Stage 9 for approved predefined recipes, Stage 10 for
 AI-generated patches and configuration under bounded privileges). They are
 delayed, not prohibited. The repository contains Stage 1B (security
 foundation, simulation-only) and an implemented Stage 2 containment
-**prototype**. Stage 2's production account/systemd/AppArmor gate has not
-passed because it requires a disposable VM; see
-[containment](containment.md). No live host has been changed.
+**prototype**. The production gate passed on Ubuntu 24.04 in [GitHub run 49638465760](https://github.com/andr8076/Sentinel/actions/runs/49638465760).
 
-**Current priority is Stage 2 containment.** Stage 3 simulation results are
-preliminary. Resume recovery work after validating role isolation. Stage 3
+**Stage 3 recovery is next.** Existing simulation results are preliminary. Stage 3
 covers independent recovery without AI, including file backups, permission
 preservation, Btrfs snapshots where supported, interruption detection,
 automatic rollback and emergency disable. Broker integration for controlled
@@ -54,7 +51,7 @@ replay/TOCTOU, concurrency, clock and known-limitation tests; the demo shows
 | No inference, no model, no GPU | Proposals are hand-written fixtures. |
 | Single process, Python runtime not sandboxed | Trust boundaries are types in one process. |
 
-## Stage 2 — Containment — *prototype implemented; production gate incomplete*
+## Stage 2 — Containment — *production gate passed on Ubuntu 24.04*
 
 **Purpose.** Kernel-enforced isolation of every Sentinel component, before any
 of them observes a real host.
@@ -84,13 +81,7 @@ disposable-VM harness. The proof is **not** production enforcement.
 controls: prohibited reads/writes, symlinks, sockets/network, ptrace, module
 loading, privilege/capability changes, process creation, inherited descriptors,
 timeouts and output floods; preflight fails closed when mandatory controls are
-missing. The Stage 1 suite remains unchanged and passes. The production gate
-(dedicated accounts + systemd + AppArmor) is **not passed**: this host has
-AppArmor disabled and no root/account changes are permitted. Run
-`deploy/vm/stage2-vm-gate.sh --rootfs ... --apply` (or `--image ...`) in a
-disposable VM before claiming Stage 2 complete; the in-guest gate starts the
-real `sentinel@<role>.service` template for every role. Installation/removal
-scripts were not executed on the build host.
+missing. The Stage 1 suite remains unchanged and passes. The seven roles passed under dedicated accounts, systemd and enforcing AppArmor in a disposable GitHub runner. Deployment remains disabled.
 
 ## Stage 3 — Recovery engine
 

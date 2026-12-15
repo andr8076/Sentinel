@@ -11,8 +11,7 @@ Stage 2 adds a separately packaged, kernel-backed **containment prototype**:
 bubblewrap namespaces, Landlock, stacked seccomp filters, descriptor hygiene,
 resource limits and bounded I/O around a fixed probe. It also contains a static
 production plan for dedicated accounts, systemd units and AppArmor profiles.
-That plan is **not installed or validated on a live host**, and the production
-gate remains incomplete until the disposable-VM harness is run. Stage 2 still
+The production gate passed on Ubuntu 24.04 in [GitHub run 49638465760](https://github.com/andr8076/Sentinel/actions/runs/49638465760). Stage 2 still
 has no executor, no host observation, no network/GPU access and no live
 deployment.
 
@@ -90,7 +89,7 @@ sudo deploy/vm/stage2-vm-gate.sh --rootfs /var/tmp/sentinel-stage2-vm --apply
 - **A production sandbox.** Fixture access trusts administrator-owned
   directories above the fixture root and does not detect hard links. The Stage 2
   unprivileged proof uses real kernel controls but is not production role
-  separation; the production systemd/account/AppArmor gate is unvalidated.
+  separation; the hosted run tests this separately.
 - **Any real authority or verification.** Every trusted value is a labelled,
   synthetic fixture.
 
@@ -182,5 +181,4 @@ patches and configuration under bounded privileges), not prohibited forever.
 Prototype. Do not deploy. Stage 1 confers no privileged authority, performs no
 actual verification of anything on a host and must not be pointed at one.
 Stage 2's kernel proof is unprivileged; its production account/systemd/AppArmor
-gate is incomplete until the disposable-VM harness passes. No live host was
-changed.
+gate passed on a disposable runner. No deployment was enabled.
