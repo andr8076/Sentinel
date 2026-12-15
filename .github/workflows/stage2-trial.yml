@@ -52,8 +52,11 @@ jobs:
       - name: Run regression suite
         if: success()
         run: |
-          /usr/bin/python3 -m unittest discover -s tests -q > "$RUNNER_TEMP/suite" 2>&1 || {
-            head -24 "$RUNNER_TEMP/suite" | cut -c1-400
+          /usr/bin/python3 -m unittest discover -s tests -v > "$RUNNER_TEMP/suite" 2>&1 || {
+            grep -E '^FAIL:|^ERROR:|skipped ' "$RUNNER_TEMP/suite" | head -30 || true
+            grep 'AssertionError:' "$RUNNER_TEMP/suite" | head -1 | tail -c 700 || true
+            ls /etc/apparmor.d/*bwrap* || true
+            sudo grep 'comm="bwrap"' /var/log/audit/audit.log | tail -4 || true
             tail -4 "$RUNNER_TEMP/suite" | cut -c1-400
             exit 1
           }

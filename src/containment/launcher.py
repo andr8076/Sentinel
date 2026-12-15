@@ -902,7 +902,7 @@ def build_bwrap_argv(
         if type(fd_map.get(key)) is not int or fd_map[key] < 0:
             raise ContainmentError(f"missing launcher fd: {key}")
     data_root = _validate_data_root(data_root)
-    # AppArmor selects the worker profile by the private executable path.
+    # The trusted entry stacks the fixed worker profile before dispatch.
     if worker_label is not None and worker_label != profile.worker_apparmor_profile:
         raise ContainmentError("invalid worker identity")
     executable = "/usr/bin/sentinel-worker" if worker_label else "/usr/bin/python3"
