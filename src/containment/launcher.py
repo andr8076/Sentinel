@@ -1267,7 +1267,7 @@ def run_contained(
         runtime_ok = (
             worker_response.get("ok") is True
             and isinstance(status, dict)
-            and status.get("apparmor_label") == profile.worker_apparmor_profile
+            and status.get("apparmor_label") == f"{profile.apparmor_profile}//&{profile.worker_apparmor_profile}"
             and status.get("apparmor_mode") == "enforce"
         )
     if runtime_ok:

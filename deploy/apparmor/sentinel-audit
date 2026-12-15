@@ -106,7 +106,11 @@ profile sentinel-audit flags=(attach_disconnected,mediate_deleted) {
   mount,
   umount,
   pivot_root,
-  /usr/bin/sentinel-worker Px -> sentinel-audit-worker,
+  /sentinel/runtime/{,**} r,
+  /scratch/{,**} rwk,
+  /dev/{zero,random,urandom} rw,
+  /usr/bin/sentinel-worker mr,
+  /usr/bin/sentinel-worker Px -> &sentinel-audit-worker,
 
   # No direct read access to any synthetic fixture or policy/evidence tree
   # outside the inner sandbox.  The worker probe matrix is not the only

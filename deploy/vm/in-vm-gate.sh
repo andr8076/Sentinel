@@ -157,7 +157,7 @@ if failures:
 
 status = response.get("status") or {}
 expect(response.get("role") == role and response.get("ok") is True, f"{role}: wrong worker response")
-expect(status.get("apparmor_label") == f"sentinel-{role}-worker", f"{role}: wrong worker label")
+expect(status.get("apparmor_label") == f"sentinel-{role}//&sentinel-{role}-worker", f"{role}: wrong worker label")
 expect(status.get("apparmor_mode") == "enforce", f"{role}: worker profile is not enforcing")
 probes = response.get("probes") or []
 expected_ops = "read read read read list write write read read device socket ptrace privilege kernel_module exec fork".split()
