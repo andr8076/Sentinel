@@ -504,7 +504,7 @@ def _bwrap_probe() -> tuple[str, tuple[int, ...], frozenset[str], tuple[str, ...
             if token.startswith("--"):
                 options.add(token.strip(","))
     else:
-        issues.append("bwrap --help failed")
+        issues.append(f"bwrap --help failed ({help_proc.returncode}): {help_proc.stderr[:240]}")
     return path, version, frozenset(options), tuple(issues)
 
 

@@ -40,6 +40,7 @@ jobs:
       - name: Collect containment diagnostics
         if: failure()
         run: |
+          sudo tail -30 /var/log/audit/audit.log | grep sentinel || true
           sudo journalctl -b --no-pager -u 'sentinel@*.service' -n 80 || true
           sudo journalctl -k -b --no-pager | grep -F 'apparmor="DENIED"' | tail -40 || true
           sudo python3 -I - <<'PY'
