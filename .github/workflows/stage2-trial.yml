@@ -49,17 +49,3 @@ jobs:
           for p in pathlib.Path('/run/sentinel-gate').glob('*/*'):
               print('worker diagnostic', ascii(p.read_bytes()[:3500]))
           PY
-      - name: Compare proc mount behavior with a fixed unprivileged probe
-        if: failure()
-        run: |
-          for setting in baseline ProtectKernelTunables ProtectKernelLogs ProtectControlGroups ProtectClock ProtectProc PrivateDevices ProtectSystem; do
-            opts=()
-            case "$setting" in
-              baseline) ;;
-              ProtectProc) opts=(-p ProtectProc=invisible) ;;
-              ProtectSystem) opts=(-p ProtectSystem=strict) ;;
-              *) opts=(-p "$setting=yes") ;;
-            esac
-            echo "Testing $setting"
-            sudo systemd-run --quiet --wait --pipe --collect -p User=sentinel-inference -p AppArmorProfile=sentinel-inference -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p PrivateNetwork=yes "${opts[@]}" /usr/bin/bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc -- /usr/bin/python3 -I -S -c pass && echo "probe $setting passed" || echo "probe $setting failed"
-          done

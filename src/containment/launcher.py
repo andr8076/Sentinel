@@ -64,7 +64,7 @@ REQUIRED_BWRAP_OPTIONS = (
     "--ro-bind-data",
     "--dir",
     "--symlink",
-    "--proc",
+    "--as-pid-1",
     "--dev",
     "--tmpfs",
     "--size",
@@ -957,10 +957,17 @@ def build_bwrap_argv(
             # already restricted sources to /usr.
             raise ContainmentError("system library outside /usr")
         argv.extend(("--ro-bind", library, library))
+    # Bubblewrap resolves /proc/self after clone. Keep that task through
+    # exec so each read-only file describes the worker itself.
+    if worker_label:
+        argv.append("--as-pid-1")
+        for leaf in ("status", "attr/current", "mountinfo", "cgroup"):
+            source = "/proc/self/" + leaf
+            argv.extend(("--ro-bind", source, source))
+    else:
+        argv.extend(("--proc", "/proc"))
     argv.extend(
         (
-            "--proc",
-            "/proc",
             "--dev",
             "/dev",
             "--size",

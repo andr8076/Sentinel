@@ -370,6 +370,8 @@ def _require_worker_label(role: str, production: bool) -> None:
     if type(production) is not bool:
         _fail("missing trusted containment mode")
     if production:
+        if os.getpid() != 1:
+            _fail("worker must be namespace init")
         expected = f"sentinel-{role}-worker (enforce)".encode("ascii")
         current = _read_limited("/proc/self/attr/current", 4096)
         if current.rstrip(b"\x00\n") != expected:
