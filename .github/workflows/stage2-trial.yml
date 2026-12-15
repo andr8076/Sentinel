@@ -1,0 +1,38 @@
+name: Stage 2 disposable runner trial
+on:
+  push:
+    branches: [stage2-hosted-trial-c1a1d8b]
+permissions:
+  contents: read
+jobs:
+  containment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check runner and install test dependencies
+        run: |
+          systemd-detect-virt --vm
+          uname -r
+          sudo cat /sys/kernel/security/lsm
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends apparmor apparmor-utils bubblewrap
+          /usr/bin/python3 --version
+          bwrap --version
+          systemctl --version
+          sudo findmnt -T /etc -no FSTYPE
+      - name: Run seven-role production gate
+        run: |
+          set -eu
+          sudo mount --bind "$GITHUB_WORKSPACE" /mnt
+          trap 'sudo umount /mnt' EXIT
+          sudo mount -o remount,bind,ro /mnt
+          sudo timeout 360 /bin/bash /mnt/deploy/vm/in-vm-gate.sh
+          sudo python3 -I -S /mnt/deploy/vm/check-result.py /var/tmp 0
+      - name: Collect containment diagnostics
+        if: failure()
+        run: |
+          sudo journalctl -b --no-pager -u 'sentinel@*.service' -n 80
+          sudo journalctl -k -b --no-pager | grep -F 'apparmor="DENIED"' | tail -40 || true
