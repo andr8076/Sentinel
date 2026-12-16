@@ -1,5 +1,6 @@
 """Signed dispatch and startup reconciliation for the fixed service fixture."""
 from dataclasses import asdict
+from hashlib import sha256
 import sqlite3
 
 from controlled_restore import authorize_operator
@@ -10,6 +11,7 @@ from sentinel.recovery import RecoveryDenied
 from signed_restore import ApprovalKeys
 
 DOMAIN = b"sentinel.phase4.demo-app.service.v1\x00"
+REVIEW_DOMAIN = b"sentinel.phase4.demo-app.review.v1\x00"
 OPERATIONS = {
     "service.restart": service_gateway.Operation.RESTART,
     "service.reload": service_gateway.Operation.RELOAD,
@@ -109,3 +111,47 @@ class ControlledService:
                     observed = None
                 transition(db, proposal_id, state, "needs_review", observed)
             return "needs_review"
+
+
+    def _review(self, db):
+        row = db.execute("SELECT * FROM operations WHERE state = 'needs_review'").fetchone()
+        if row is None:
+            raise RecoveryDenied("no service hold to review")
+        before = service_gateway.Snapshot(row["before_invocation"], row["before_reloads"])
+        auth, actor = authorize_operator(self.broker, row["proposal"])
+        binding = service_binding(auth, before)
+        original, trusted, _ = self.keys.verify_bound(row["approval"], DOMAIN, binding)
+        if (actor != original or auth.trusted_digest != trusted
+                or any(row[field] != binding[field] for field in ("proposal_id", "proposal_digest", "action"))):
+            raise RecoveryDenied("service evidence or authority changed")
+        service_gateway.require_drained()
+        current = service_gateway.observe()
+        return {
+            **binding,
+            "approval_digest": sha256(row["approval"]).hexdigest(),
+            "at_recovery": {"invocation_id": row["after_invocation"], "reload_count": row["after_reloads"]},
+            "current": asdict(current),
+            "decision": "accept_current_state_outcome_unknown",
+        }, actor, trusted
+
+    def review_binding(self):
+        """Return the exact incident and observation for a separate signature."""
+        with self.journal.locked() as db:
+            return self._review(db)
+
+    def resolve(self, envelope):
+        """Release one hold without claiming success or repeating any action."""
+        with self.journal.locked() as db:
+            binding, actor, trusted = self._review(db)
+            signer, digest, expiry = self.keys.verify_bound(envelope, REVIEW_DOMAIN, binding)
+            if signer != actor or trusted != digest:
+                raise RecoveryDenied("wrong service reviewer or trusted state")
+            if self._review(db) != (binding, actor, trusted) or self.broker.last_clock_ns >= expiry:
+                raise RecoveryDenied("service review changed or expired")
+            result = db.execute("""
+                UPDATE operations SET state = 'reviewed_unknown', resolution = ?
+                WHERE proposal_id = ? AND state = 'needs_review'
+            """, (envelope, binding["proposal_id"]))
+            if result.rowcount != 1:
+                raise RecoveryDenied("service hold changed")
+            return "reviewed_unknown"

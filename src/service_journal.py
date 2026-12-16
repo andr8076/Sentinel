@@ -23,9 +23,11 @@ CREATE TABLE operations (
     before_invocation TEXT NOT NULL,
     before_reloads INTEGER NOT NULL,
     state TEXT NOT NULL CHECK (state IN
-        ('prepared', 'dispatching', 'confirmed', 'cancelled', 'needs_review')),
+        ('prepared', 'dispatching', 'confirmed', 'cancelled', 'needs_review', 'reviewed_unknown')),
     after_invocation TEXT,
-    after_reloads INTEGER
+    after_reloads INTEGER,
+    resolution BLOB,
+    CHECK ((state = 'reviewed_unknown') = (resolution IS NOT NULL))
 );
 CREATE UNIQUE INDEX one_open_service_operation ON operations ((1))
 WHERE state IN ('prepared', 'dispatching', 'needs_review');
@@ -77,7 +79,7 @@ class ServiceJournal:
                     BEGIN IMMEDIATE;
                     {SCHEMA}
                     PRAGMA application_id = {APPLICATION_ID};
-                    PRAGMA user_version = 1;
+                    PRAGMA user_version = 2;
                     COMMIT;
                 """)
             os.fsync(directory)
@@ -85,9 +87,21 @@ class ServiceJournal:
     @contextmanager
     def locked(self):
         with self._lock(), closing(self._open()) as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
             if (db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID
-                    or db.execute("PRAGMA user_version").fetchone()[0] != 1):
+                    or version not in (1, 2)):
                 raise RecoveryDenied("uninitialized or incompatible service journal")
+            if version == 1:
+                db.executescript(f"""
+                    BEGIN IMMEDIATE;
+                    ALTER TABLE operations RENAME TO previous_operations;
+                    DROP INDEX one_open_service_operation;
+                    {SCHEMA}
+                    INSERT INTO operations SELECT *, NULL FROM previous_operations ORDER BY rowid;
+                    DROP TABLE previous_operations;
+                    PRAGMA user_version = 2;
+                    COMMIT;
+                """)
             yield db
 
     def history(self):

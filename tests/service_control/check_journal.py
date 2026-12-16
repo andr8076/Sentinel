@@ -3,13 +3,15 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import tempfile
+import sys
+import time
 from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from controlled_restore import authorize_operator
-from controlled_service import ControlledService, DOMAIN, service_binding
+from controlled_service import ControlledService, DOMAIN, REVIEW_DOMAIN, service_binding
 from sentinel.clock import ManualClock
 from sentinel.jsonutil import canonical_json, loads_strict
 from sentinel.recovery import RecoveryDenied
@@ -80,3 +82,29 @@ with tempfile.TemporaryDirectory() as directory:
     assert [row["state"] for row in rows] == ["confirmed", "needs_review"]
     assert rows[-1]["after_invocation"] == observed.invocation_id
     print("Signed reload committed. Interrupted restart was recorded and never reissued.")
+
+    try:
+        fresh.review_binding()
+    except service_gateway.ServiceDenied:
+        pass
+    else:
+        raise RuntimeError("review allowed with live sockets")
+
+    Path(sys.argv[1]).touch()
+    for _ in range(60):
+        try:
+            binding, actor, trusted = fresh.review_binding()
+            break
+        except service_gateway.ServiceDenied:
+            time.sleep(0.25)
+    else:
+        raise RuntimeError("fixture did not drain")
+    claims = {**binding, "actor": actor, "trusted_digest": trusted,
+              "audience": audience, "expires_ns": 200}
+    signature = signer.sign(REVIEW_DOMAIN + canonical_json(claims)).hex()
+    review = canonical_json({"claims": claims, "signature": signature})
+    assert fresh.resolve(review) == "reviewed_unknown"
+    assert fresh.reconcile() is None
+    assert journal.history()[-1]["resolution"] == review
+    assert service_gateway.observe() == observed
+    print("Signed review closed the hold with outcome unknown and preserved the service.")

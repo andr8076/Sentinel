@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from controlled_restore import authorize_operator
-from controlled_service import ControlledService, DOMAIN, service_binding
+from controlled_service import ControlledService, DOMAIN, REVIEW_DOMAIN, service_binding
 from sentinel.clock import ManualClock
 from sentinel.jsonutil import canonical_json
 from sentinel.recovery import RecoveryDenied
@@ -116,3 +116,60 @@ class ControlledServiceTests(unittest.TestCase):
             self.assertRaises(ServiceDenied, self.executor.execute, RAW, self.envelope())
         self.assertEqual(self.journal.history()[0]["state"], "cancelled")
         self.assertIsNone(self.fresh().reconcile())
+
+    def hold(self):
+        envelope = self.envelope()
+        with (patch("service_gateway.observe", side_effect=[OLD, NEW]),
+              patch("service_gateway.apply", side_effect=ServiceUncertain)):
+            self.assertRaises(ServiceUncertain, self.executor.execute, RAW, envelope)
+            self.assertEqual(self.fresh().reconcile(), "needs_review")
+        return envelope
+
+    def review(self, **changes):
+        binding, actor, digest = self.fresh().review_binding()
+        claims = {**binding, "actor": actor, "trusted_digest": digest,
+                  "audience": AUDIENCE, "expires_ns": 20, **changes}
+        signature = self.signer.sign(REVIEW_DOMAIN + canonical_json(claims))
+        return canonical_json({"claims": claims, "signature": signature.hex()})
+
+    def test_signed_review_keeps_evidence_and_consumes_request(self):
+        original = self.hold()
+        with (patch("service_gateway.require_drained"),
+              patch("service_gateway.observe", return_value=OLD),
+              patch("service_gateway.apply") as dispatch):
+            signed = self.review()
+            self.assertEqual(self.fresh().resolve(signed), "reviewed_unknown")
+            self.assertIsNone(self.fresh().reconcile())
+            self.assertRaises(RecoveryDenied, self.fresh().resolve, signed)
+            self.assertRaises(RecoveryDenied, self.fresh().execute, RAW, original)
+        dispatch.assert_not_called()
+        row, = self.journal.history()
+        self.assertEqual(row["approval"], original)
+        self.assertEqual(row["resolution"], signed)
+        self.assertEqual(row["after_invocation"], NEW.invocation_id)
+
+    def test_review_denies_changed_evidence_expiry_and_wrong_purpose(self):
+        original = self.hold()
+        with (patch("service_gateway.require_drained"),
+              patch("service_gateway.observe", return_value=NEW)):
+            for bad in (original, self.review(approval_digest="0"*64),
+                        self.review(decision="confirmed"), self.review(audience="c"*64),
+                        self.review(trusted_digest="0"*64), self.review(at_recovery=None)):
+                self.assertRaises(RecoveryDenied, self.fresh().resolve, bad)
+            signed = self.review()
+            self.clock.advance_ns(20)
+            self.assertRaises(RecoveryDenied, self.fresh().resolve, signed)
+        self.assertEqual(self.fresh().reconcile(), "needs_review")
+
+    def test_pending_job_or_state_drift_keeps_hold(self):
+        self.hold()
+        with (patch("service_gateway.require_drained") as drain,
+              patch("service_gateway.observe", return_value=NEW) as observe):
+            signed = self.review()
+            drain.side_effect = ServiceDenied
+            self.assertRaises(ServiceDenied, self.fresh().resolve, signed)
+            drain.side_effect = None
+            observe.side_effect = [NEW, OLD]
+            self.assertRaises(RecoveryDenied, self.fresh().resolve, signed)
+        self.assertEqual(self.fresh().reconcile(), "needs_review")
+        self.assertIsNone(self.journal.history()[0]["resolution"])

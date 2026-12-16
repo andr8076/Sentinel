@@ -117,3 +117,30 @@ def apply(operation, *, expected=None):
     if not verified:
         raise ServiceUncertain("postcondition did not match the requested operation")
     return ServiceReceipt(operation, before, after)
+
+
+def _manager_lines(*args):
+    try:
+        result = subprocess.run(
+            [SYSTEMCTL, "--system", "--no-ask-password", "--no-pager", "--no-legend",
+             "--plain", "--full", *args],
+            check=True, timeout=5, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+        return result.stdout.decode("ascii").splitlines()
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ServiceDenied("cannot establish gateway inactivity") from exc
+
+
+def require_drained():
+    """The administrator must keep both sockets stopped throughout review."""
+    for verb in Operation:
+        unit = f"sentinel-phase4-{verb.value}.socket"
+        lines = _manager_lines("show", "-p", "Id,LoadState,ActiveState,SubState", "--", unit)
+        if sorted(lines) != sorted([f"Id={unit}", "LoadState=loaded",
+                                    "ActiveState=inactive", "SubState=dead"]):
+            raise ServiceDenied("stop both fixture sockets before review")
+    if _manager_lines("list-units", "--all", "--state=activating,active,reloading,deactivating",
+                      "--", "sentinel-phase4-restart@*.service", "sentinel-phase4-reload@*.service"):
+        raise ServiceDenied("fixture handler still running")
+    if any("sentinel-phase4-" in line for line in _manager_lines("list-jobs")):
+        raise ServiceDenied("fixture job still queued")

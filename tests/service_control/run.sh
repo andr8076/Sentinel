@@ -61,7 +61,18 @@ done
 [[ $(systemctl show -p InvocationID --value "$control") == "$control_id" ]]
 
 runuser -u "$account" -- /usr/bin/python3 -s -B /opt/sentinel-phase4/check.py
-runuser -u "$account" -- /usr/bin/python3 -s -B /opt/sentinel-phase4/check_journal.py
+signal_dir=$(mktemp -d)
+chown "$account" "$signal_dir"
+runuser -u "$account" -- /usr/bin/python3 -s -B /opt/sentinel-phase4/check_journal.py "$signal_dir/ready" &
+review_pid=$!
+for attempt in {1..300}; do
+  [[ -e "$signal_dir/ready" ]] && break
+  kill -0 "$review_pid" || break
+  sleep 0.1
+done
+[[ -e "$signal_dir/ready" ]]
+systemctl stop sentinel-phase4-restart.socket sentinel-phase4-reload.socket
+wait "$review_pid"
 [[ $(systemctl show -p InvocationID --value "$control") == "$control_id" ]]
 systemctl stop sentinel-phase4-restart.socket sentinel-phase4-reload.socket "$fixture" "$control"
 echo "Verified socket permissions and confirmed that neither operation reached the control unit."
