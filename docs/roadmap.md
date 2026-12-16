@@ -131,7 +131,10 @@ describes the recovery states. The fixture sockets are installed only by
 the disposable runner test. The [interruption trial](https://github.com/andr8076/Sentinel/actions/runs/49741838854)
 verified that a signed review can release a hold after the administrator
 stops both sockets. The original outcome remains unknown.
-Operator-facing service signing, independent audit anchoring, live privilege separation, and
+The [operator signing trial](https://github.com/andr8076/Sentinel/actions/runs/49744255978)
+used a controlling terminal to authorize reload and restart and to acknowledge
+the interruption. See [service signing](durability.md#service-signing).
+Independent audit anchoring, live privilege separation, and
 production key and clock management remain open.
 
 **Purpose.** Exactly one executor, capable of a minimal set of typed actions,

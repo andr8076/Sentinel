@@ -46,7 +46,7 @@ def incident_binding(proposal, fields, args):
     }
     if canonical_json(expected) != raw:
         raise RecoveryDenied("incident changed or does not match the observed service")
-    return expected
+    return expected, public
 
 
 def prepare_review(raw, args):
@@ -58,12 +58,13 @@ def prepare_review(raw, args):
     if args.mode == "acknowledge-unknown":
         if not all(evidence):
             raise RecoveryDenied("incident, original approval and trusted public key required")
-        binding = incident_binding(proposal, fields, args)
+        binding, public = incident_binding(proposal, fields, args)
         domain, purpose = REVIEW_DOMAIN, "acknowledgement"
         intent = "Release hold and accept current state. Outcome unknown. No action will run."
     else:
         if any(evidence):
             raise RecoveryDenied("incident evidence requires acknowledge-unknown")
+        public = None
         binding = proposal_binding(proposal, gateway.observe())
         domain, purpose = DOMAIN, "service action"
         intent = "Authorize one " + proposal.action_type
@@ -75,7 +76,7 @@ def prepare_review(raw, args):
         f"Reason         {ascii(proposal.reason)}\n"
         f"Signed claims  {claims.decode('ascii')}\n"
     )
-    return Review(claims, details, domain, purpose)
+    return Review(claims, details, domain, purpose, public)
 
 
 def main(argv=None):

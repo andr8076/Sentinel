@@ -30,6 +30,7 @@ class Review:
     details: str
     domain: bytes
     purpose: str
+    expected_key: bytes | None = None
 
     @property
     def fingerprint(self):
@@ -112,7 +113,11 @@ def run_cli(description, configure, prepare, argv):
         key = serialization.load_pem_private_key(encrypted, password=password)
         if not isinstance(key, Ed25519PrivateKey):
             raise RecoveryDenied("Ed25519 signing key required")
-        if prepare(proposal, args) != review:
+        if review.expected_key is not None:
+            public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+            if public != review.expected_key:
+                raise RecoveryDenied("signing key differs from the original approver")
+        if read_bounded(args.proposal, MAX_DOCUMENT_BYTES) != proposal or prepare(proposal, args) != review:
             raise RecoveryDenied("review changed during confirmation")
         signature = key.sign(review.domain + review.claims)
         envelope = canonical_json({"claims": loads_strict(review.claims),

@@ -342,7 +342,7 @@ control during the review. The executor cannot stop or start the sockets.
 2. The original approver must explicitly accept the observed state with
    the outcome unknown. Sign the canonical claims with a fresh expiry,
    audience, actor and trusted digest under `REVIEW_DOMAIN`. The test uses
-   an ephemeral key. The operator terminal workflow is still pending.
+   an ephemeral key. Use the terminal workflow below.
 3. Pass the envelope to `resolve()`. Under the directory lock, it checks
    the signature, repeats the drain, observation and authorization checks,
    and stores the signature and `reviewed_unknown` state in one update.
@@ -352,3 +352,46 @@ If authority has changed or the broker no longer approves the original
 proposal, the hold remains. A review never dispatches, clears DISABLED,
 attributes the change or permits reuse of the proposal. Version 1 journals
 upgrade to version 2 in a single transaction on first locked access.
+
+### Service signing
+
+Use the operator account on the disposable fixture host. Keep the encrypted
+Ed25519 PEM key private (0400 or 0600) and obtain the instance ID, policy,
+approval window and original public key from trusted provisioning.
+The following example assumes the fixture service is running and the
+harness supplies INSTANCE_ID and EXPIRES_NS in its own clock domain.
+
+```bash
+umask 077
+export PYTHONPATH=src
+common=(--proposal fixtures/proposals/01_restart_demo_app.json
+        --trusted-root fixtures --instance-id "$INSTANCE_ID" --expires-ns "$EXPIRES_NS")
+python3 -m approve_service authorize "${common[@]}"
+python3 -m approve_service authorize "${common[@]}" --key operator.pem > approval.json
+```
+
+Without a key the command prints a preview. Check the action, reason,
+unit, observed invocation, reload count and signed claims. Signing requires
+the complete fingerprint on the controlling terminal and a passphrase.
+Only the signed envelope goes to stdout. Pass its exact bytes to
+`ControlledService.execute` with the original proposal. The command itself
+never dispatches. The checked-in reload fixture is deliberately unapproved.
+
+For a hold, export the first value of `review_binding()` as canonical JSON
+without a trailing newline to incident.json. Retain the original signed
+approval unchanged. Use a fresh expiry within the trusted window and keep
+both sockets stopped. Supply the trusted 32-byte raw public key separately.
+
+```bash
+review=(acknowledge-unknown "${common[@]}" --incident incident.json
+        --approval approval.json --public-key operator.pub)
+python3 -m approve_service "${review[@]}"
+python3 -m approve_service "${review[@]}" --key operator.pem > resolution.json
+```
+
+Check the recovery observation against the current state before accepting
+the unknown outcome. Pass resolution.json to `resolve()`. The controller
+matches the evidence against its journal under lock. The terminal checks
+the original signature, live observation and gateway inactivity independently.
+The hosted test simulates the operator with a temporary key under the test
+account. Separate operator and executor accounts remain a deployment gate.
