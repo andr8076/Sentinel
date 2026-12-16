@@ -10,7 +10,7 @@ delayed, not prohibited. The repository contains Stage 1B (security
 foundation, simulation-only) and an implemented Stage 2 containment
 **prototype**. The production gate passed on Ubuntu 24.04 in [GitHub run 49638465760](https://github.com/andr8076/Sentinel/actions/runs/49638465760).
 
-**Stage 3 passed the simulated recovery gate.** Stage 4 controlled execution is next. Stage 3
+**Stage 3 passed the simulated recovery gate.** Stage 4 controlled execution is in progress. Stage 3
 covers independent recovery without AI, including file backups, permission
 preservation, Btrfs snapshots where supported, interruption detection,
 automatic rollback and emergency disable. Broker integration for controlled
@@ -108,6 +108,13 @@ transactions are reconciled or rolled back, and no effect is ever applied
 twice.
 
 ## Stage 4 — Controlled execution
+
+**First slice, fixture only.** `src/controlled_restore.py` accepts the approved
+`config.restore` for `demo-app` and the fixed baseline. The Stage 3 lock spans
+intake through verified closure. If interrupted, call recovery before retrying.
+The simulated approval source, manual clock, test witness and in-memory audit
+are for testing only. Durable actor attribution, authenticated human approval,
+live service operations and least-privilege deployment remain open.
 
 **Purpose.** Exactly one executor, capable of a minimal set of typed actions,
 with every effect journalled.

@@ -148,52 +148,64 @@ class Recovery:
     def begin(self, tx, approval, desired, snapshot=None):
         """Return after the one simulated effect, before independent verification."""
         with self._session() as current:
-            if current.state.pending:
-                raise RecoveryDenied("startup recovery required")
-            if current.state.record_count + 3 > MAX_RECORDS:
-                raise RecoveryDenied("reserve space for rollback and abort")
-            if type(approval) is not str or approval in current.state.consumed:
-                raise RecoveryDenied("invalid or consumed approval")
-            old = image(self.directory)
-            new = image(self.directory, desired)
-            point = capture(tx, approval, old, new)
-            if snapshot is not None and image(snapshot()) != old:
-                raise RecoveryDenied("snapshot verification failed")
+            return self._begin_locked(current, tx, approval, desired, snapshot)
+
+    def _begin_locked(self, current, tx, approval, desired, snapshot=None, guard=None):
+        if current.state.pending:
+            raise RecoveryDenied("startup recovery required")
+        if current.state.record_count + 3 > MAX_RECORDS:
+            raise RecoveryDenied("reserve space for rollback and abort")
+        if type(approval) is not str or approval in current.state.consumed:
+            raise RecoveryDenied("invalid or consumed approval")
+        old = image(self.directory)
+        new = image(self.directory, desired)
+        point = capture(tx, approval, old, new)
+        if snapshot is not None and image(snapshot()) != old:
+            raise RecoveryDenied("snapshot verification failed")
+        self._check(old)
+        opened = self._record(current, point.begin, point)
+        self._check(old)
+        self.checkpoint("effect-start")
+
+        def before_replace():
+            if guard is not None:
+                guard()
             self._check(old)
-            opened = self._record(current, point.begin, point)
-            self._check(old)
-            self.checkpoint("effect-start")
-            _write(self.directory, desired, lambda: self._check(old),
-                   lambda: self.checkpoint("replaced"))
-            self.checkpoint("effect")
-            self._check(new)
-            return opened
+
+        _write(self.directory, desired, before_replace,
+               lambda: self.checkpoint("replaced"))
+        self.checkpoint("effect")
+        self._check(new)
+        return opened
 
     def restart(self, *, approve_after=None):
         """Default to rollback. Commit only an explicitly verified pending tx."""
         with self._session() as current:
+            return self._restart_locked(current, approve_after)
+
+    def _restart_locked(self, current, approve_after=None):
+        state = current.state
+        observed = image(self.directory)
+        digest = sha256(observed).hexdigest()
+        if state.pending is None:
+            if state.last_verified is not None and digest != state.last_verified:
+                raise RecoveryDenied("closed target drifted")
+            return current
+        if (digest == state.pending.after and not state.rollback_requested
+                and (type(approve_after) is not str or approve_after != state.pending.tx)):
+            row = request_rollback(state, current.point, observed)
+            current = self._record(current, row)
             state = current.state
-            observed = image(self.directory)
-            digest = sha256(observed).hexdigest()
-            if state.pending is None:
-                if state.last_verified is not None and digest != state.last_verified:
-                    raise RecoveryDenied("closed target drifted")
-                return current
-            if (digest == state.pending.after and not state.rollback_requested
-                    and (type(approve_after) is not str or approve_after != state.pending.tx)):
-                row = request_rollback(state, current.point, observed)
-                current = self._record(current, row)
-                state = current.state
-            if state.rollback_requested:
-                restored = simulate_rollback(state, current.point, observed)
-                if restored != observed:
-                    self._check(observed)
-                    _write(self.directory, restored.split(b"\n", 1)[1],
-                           lambda: self._check(observed),
-                           lambda: self.checkpoint("rollback-replaced"))
-                    self.checkpoint("restored")
-                    self._check(restored)
-                    observed = restored
-            row = reconcile(state, observed)
-            self._check(observed)
-            return self._record(current, row)
+        if state.rollback_requested:
+            restored = simulate_rollback(state, current.point, observed)
+            if restored != observed:
+                self._check(observed)
+                _write(self.directory, restored.split(b"\n", 1)[1],
+                       lambda: self._check(observed),
+                       lambda: self.checkpoint("rollback-replaced"))
+                self.checkpoint("restored")
+                self._check(restored)
+                observed = restored
+        row = reconcile(state, observed)
+        self._check(observed)
+        return self._record(current, row)
