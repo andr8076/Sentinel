@@ -112,11 +112,12 @@ class ControlledService:
                 transition(db, proposal_id, state, "needs_review", observed)
             return "needs_review"
 
-
     def _review(self, db):
         row = db.execute("SELECT * FROM operations WHERE state = 'needs_review'").fetchone()
         if row is None:
             raise RecoveryDenied("no service hold to review")
+        service_gateway.require_drained()
+        current = service_gateway.observe()
         before = service_gateway.Snapshot(row["before_invocation"], row["before_reloads"])
         auth, actor = authorize_operator(self.broker, row["proposal"])
         binding = service_binding(auth, before)
@@ -124,8 +125,6 @@ class ControlledService:
         if (actor != original or auth.trusted_digest != trusted
                 or any(row[field] != binding[field] for field in ("proposal_id", "proposal_digest", "action"))):
             raise RecoveryDenied("service evidence or authority changed")
-        service_gateway.require_drained()
-        current = service_gateway.observe()
         return {
             **binding,
             "approval_digest": sha256(row["approval"]).hexdigest(),

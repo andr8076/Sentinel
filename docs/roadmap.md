@@ -128,8 +128,10 @@ The fixture service controller verifies signatures and persists intent
 before dispatch. It cancels interruptions before dispatch and holds
 ambiguous outcomes for review. The [service journal contract](durability.md#service-operation-journal)
 describes the recovery states. The fixture sockets are installed only by
-the disposable runner test. Operator-facing service signing, authenticated
-resolution, independent audit anchoring, live privilege separation, and
+the disposable runner test. The [interruption trial](https://github.com/andr8076/Sentinel/actions/runs/49741838854)
+verified that a signed review can release a hold after the administrator
+stops both sockets. The original outcome remains unknown.
+Operator-facing service signing, independent audit anchoring, live privilege separation, and
 production key and clock management remain open.
 
 **Purpose.** Exactly one executor, capable of a minimal set of typed actions,

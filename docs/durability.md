@@ -311,6 +311,7 @@ proposal ID and the proposal digest are unique for the life of the journal.
 | Prepared | Close as cancelled. The controller could not have connected. |
 | Dispatching | Preserve the observed state if readable and hold for review. |
 | Needs review | Keep the hold in place and deny further service requests. |
+| Reviewed unknown | Preserve both signatures and the original observations. Reject replay. |
 | Confirmed or cancelled | Preserve the outcome and reject another use of the same proposal. |
 
 A changed invocation after an interruption is evidence of a change, with
@@ -325,3 +326,29 @@ The journal lives under the fixture account and needs an independent
 witness before it can serve as production replay protection against
 a compromised account. Systemd restart cannot restore an old process or
 its memory. Service operations remain limited to the disposable fixture.
+
+### Closing an interrupted service request
+
+The administrator stops both fixture sockets and keeps them stopped
+throughout review. The harness checks that both are inactive and dead,
+that no active or transitioning handlers remain and that systemd has
+no queued fixture jobs. These checks rely on exclusive administrative
+control during the review. The executor cannot stop or start the sockets.
+
+1. Call `review_binding()` after reconciliation. It returns the incident
+   fields, authorized actor and trusted digest. The fields include the
+   original approval hash, precondition, recovery observation and current
+   state. An unavailable recovery observation stays null.
+2. The original approver must explicitly accept the observed state with
+   the outcome unknown. Sign the canonical claims with a fresh expiry,
+   audience, actor and trusted digest under `REVIEW_DOMAIN`. The test uses
+   an ephemeral key. The operator terminal workflow is still pending.
+3. Pass the envelope to `resolve()`. Under the directory lock, it checks
+   the signature, repeats the drain, observation and authorization checks,
+   and stores the signature and `reviewed_unknown` state in one update.
+   The administrator can then restart the sockets separately.
+
+If authority has changed or the broker no longer approves the original
+proposal, the hold remains. A review never dispatches, clears DISABLED,
+attributes the change or permits reuse of the proposal. Version 1 journals
+upgrade to version 2 in a single transaction on first locked access.

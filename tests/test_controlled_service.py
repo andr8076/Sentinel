@@ -173,3 +173,70 @@ class ControlledServiceTests(unittest.TestCase):
             self.assertRaises(RecoveryDenied, self.fresh().resolve, signed)
         self.assertEqual(self.fresh().reconcile(), "needs_review")
         self.assertIsNone(self.journal.history()[0]["resolution"])
+
+    def test_v1_journal_migration_preserves_open_incident(self):
+        original = self.hold()
+        with self.journal.locked() as db:
+            db.executescript("""
+                ALTER TABLE operations RENAME TO saved;
+                DROP INDEX one_open_service_operation;
+                CREATE TABLE operations (
+                    proposal_id TEXT PRIMARY KEY NOT NULL,
+                    proposal_digest TEXT NOT NULL UNIQUE,
+                    action TEXT NOT NULL CHECK (action IN ('service.reload', 'service.restart')),
+                    approval BLOB NOT NULL,
+                    proposal BLOB NOT NULL,
+                    before_invocation TEXT NOT NULL,
+                    before_reloads INTEGER NOT NULL,
+                    state TEXT NOT NULL CHECK (state IN
+                        ('prepared', 'dispatching', 'confirmed', 'cancelled', 'needs_review')),
+                    after_invocation TEXT,
+                    after_reloads INTEGER
+                );
+                CREATE UNIQUE INDEX one_open_service_operation ON operations ((1))
+                WHERE state IN ('prepared', 'dispatching', 'needs_review');
+                INSERT INTO operations SELECT proposal_id, proposal_digest, action, approval,
+                    proposal, before_invocation, before_reloads, state, after_invocation,
+                    after_reloads FROM saved;
+                DROP TABLE saved;
+                PRAGMA user_version = 1;
+            """)
+        self.assertEqual(self.fresh().reconcile(), "needs_review")
+        row, = self.journal.history()
+        self.assertEqual(row["proposal"], RAW)
+        self.assertEqual(row["approval"], original)
+        self.assertIsNone(row["resolution"])
+        with (patch("service_gateway.require_drained"),
+              patch("service_gateway.observe", return_value=NEW)):
+            self.assertEqual(self.fresh().resolve(self.review()), "reviewed_unknown")
+
+    def test_drain_rejects_live_handlers_and_outstanding_jobs(self):
+        from service_gateway import require_drained
+
+        def inactive(verb):
+            return [f"Id=sentinel-phase4-{verb}.socket", "LoadState=loaded",
+                    "ActiveState=inactive", "SubState=dead"]
+
+        for remaining in ([["sentinel-phase4-reload@1.service"]],
+                          [[], ["123 sentinel-phase4-fixture.service restart running"]]):
+            with patch("service_gateway._manager_lines",
+                       side_effect=[inactive("restart"), inactive("reload"), *remaining]):
+                self.assertRaises(ServiceDenied, require_drained)
+
+    def test_only_one_concurrent_reviewer_can_close_the_hold(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.hold()
+
+        def attempt(signed):
+            try:
+                return self.fresh().resolve(signed)
+            except RecoveryDenied:
+                return "denied"
+
+        with (patch("service_gateway.require_drained"),
+              patch("service_gateway.observe", return_value=NEW),
+              ThreadPoolExecutor(max_workers=2) as pool):
+            signed = self.review()
+            self.assertCountEqual(pool.map(attempt, [signed, signed]), ["denied", "reviewed_unknown"])
+        self.assertEqual(self.journal.history()[0]["resolution"], signed)
