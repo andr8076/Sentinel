@@ -109,9 +109,11 @@ class ControlledService:
             transition(db, proposal_id, "prepared", "dispatching")
             self._publish(db)
             try:
+                if self._check(raw, envelope, before) != auth:
+                    raise RecoveryDenied("authority changed after witnessing")
                 self._enabled()
                 receipt = service_gateway.apply(OPERATIONS[proposal.action_type], expected=before)
-            except service_gateway.ServiceDenied:
+            except (RecoveryDenied, service_gateway.ServiceDenied):
                 transition(db, proposal_id, "dispatching", "cancelled")
                 self._publish(db)
                 raise

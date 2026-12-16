@@ -1,0 +1,24 @@
+[Unit]
+Description=Validate signed requests for the disposable Sentinel service
+
+[Service]
+User=sentinel-phase4-guard
+Group=sentinel-phase4-guard
+ExecStart=/usr/bin/python3 -s -B /opt/sentinel-phase4/service_guard.py
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/sentinel-phase4-guard
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077

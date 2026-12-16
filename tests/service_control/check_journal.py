@@ -1,5 +1,4 @@
 """Test real systemd service dispatch and process-loss recovery as the executor."""
-from hashlib import sha256
 import os
 from pathlib import Path
 import tempfile
@@ -7,38 +6,31 @@ import sys
 import subprocess
 import socket
 import time
-from unittest.mock import patch
+
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from terminal_support import sign_on_terminal
-from controlled_service import ControlledService
-from sentinel.clock import ManualClock
 from sentinel.jsonutil import canonical_json, loads_strict
-from sentinel.recovery import RecoveryDenied
-from sentinel.trust import StaticTrustedSource, build_trusted_state
-from service_journal import ServiceJournal
-import service_gateway
-from signed_restore import ApprovalKeys
+from service_guard import ENDPOINT, HEADER, STOP
+from service_gateway import observe
+from service_witness import peer
 
 fixtures = Path(__file__).parent / "fixtures"
 restart = (fixtures / "proposals/01_restart_demo_app.json").read_bytes()
 reload = (fixtures / "proposals/02_reload_demo_app_unapproved.json").read_bytes()
-state = loads_strict((fixtures / "state.json").read_bytes())
-reload_approval = dict(state["approvals"][0], proposal_digest=sha256(reload).hexdigest())
-state["approvals"].append(reload_approval)
-source = StaticTrustedSource(build_trusted_state(state, (fixtures / "policy.json").read_bytes()))
 channel = socket.socket(fileno=int(sys.argv[3]))
 channel.settimeout(40)
-audience = "a" * 64
+audience = (fixtures / "audience").read_text()
 
 
 def sign(name, incident=None):
     mode = "authorize" if incident is None else "acknowledge-unknown"
     args = [sys.executable, "-s", "-B", str(fixtures.parent / "approve_service.py"),
             mode, "--proposal", str(fixtures / "proposals" / name),
-            "--trusted-root", str(root), "--instance-id", audience, "--expires-ns", "100"]
+            "--trusted-root", str(fixtures), "--instance-id", audience, "--expires-ns",
+            str(time.clock_gettime_ns(time.CLOCK_BOOTTIME) + 180_000_000_000)]
     purpose = b"service action"
     if incident is not None:
         (root / "incident").write_bytes(canonical_json(incident))
@@ -59,6 +51,27 @@ def sign(name, incident=None):
     return envelope
 
 
+def request(packet):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as connection:
+        connection.settimeout(20)
+        connection.connect(ENDPOINT)
+        assert peer(connection)[:2] == (1, 0)
+        connection.sendall(packet)
+        return connection.recv(4096)
+
+
+def execute(raw, envelope):
+    return HEADER.pack(b"E", len(raw)) + raw + envelope
+
+
+def wait_for(predicate):
+    for _ in range(250):
+        if predicate():
+            return
+        time.sleep(0.1)
+    raise AssertionError("test synchronization timed out")
+
+
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     if sys.argv[2] == "operator":
@@ -68,8 +81,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert not os.access("/run/sentinel-phase4/restart.sock", os.W_OK)
         assert not os.access("/run/sentinel-phase4/reload.sock", os.W_OK)
         assert not os.access("/run/sentinel-phase4/audit.sock", os.W_OK)
-        (root / "state.json").write_bytes(canonical_json(state))
-        (root / "policy.json").write_bytes((fixtures / "policy.json").read_bytes())
+        assert not os.access(ENDPOINT, os.W_OK)
         password = b"disposable test key"
         with (root / "operator.pem").open("wb") as pem:
             os.fchmod(pem.fileno(), 0o600)
@@ -85,29 +97,27 @@ with tempfile.TemporaryDirectory() as directory:
         raise SystemExit(0)
 
     assert sys.argv[2] == "exec"
-    public = channel.recv(33)
-    keys = ApprovalKeys(audience, {"synthetic-admin": public})
     try:
         Path(os.fsdecode(channel.recv(4096))).read_bytes()
     except PermissionError:
         print("Executor cannot read the operator signing key.")
     else:
         raise AssertionError("private operator key accessible")
-    journal = ServiceJournal(directory)
-    journal.initialize()
-    executor = ControlledService(journal, source, keys=keys, clock=ManualClock())
+    ready = Path(sys.argv[1])
     reload_envelope = channel.recv(4096)
-    before = service_gateway.observe()
-    stop = root / "DISABLED"
-    stop.touch()
-    try:
-        executor.execute(reload, reload_envelope)
-    except RecoveryDenied:
-        pass
-    else:
-        raise AssertionError("emergency stop ignored")
-    assert service_gateway.observe() == before and not executor.history()
-    stop.unlink()
+    packet = execute(reload, reload_envelope)
+    before = observe()
+    assert STOP.exists()
+    assert request(packet) == b"blocked"
+    assert observe() == before
+    ready.touch()
+    wait_for(lambda: not STOP.exists())
+    for invalid in (b"restart", execute(reload, b"{}"), execute(restart, reload_envelope),
+                    execute(reload + b" ", reload_envelope), b"R" + reload_envelope):
+        assert request(invalid) == b"blocked"
+    assert observe() == before
+    print("Administrator stop, unsigned, altered and wrong-purpose requests blocked.", flush=True)
+
     reader, writer = os.pipe()
     workers = []
     for _ in range(2):
@@ -115,84 +125,35 @@ with tempfile.TemporaryDirectory() as directory:
         if child == 0:
             os.close(writer)
             os.read(reader, 1)
-            try:
-                executor.execute(reload, reload_envelope)
-            except RecoveryDenied:
-                os._exit(22)
-            os._exit(0)
+            result = request(packet)
+            os._exit({b"confirmed": 0, b"blocked": 22}.get(result, 23))
         workers.append(child)
     os.close(reader)
     os.write(writer, b"go")
     os.close(writer)
     assert sorted(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) for pid in workers) == [0, 22]
-    after = service_gateway.observe()
-    assert after.reload_count == before.reload_count + 1
-    assert after.invocation_id == before.invocation_id
-    print("Emergency stop worked and two competing executors produced one reload.")
-    assert executor.history()[0]["approval"] == reload_envelope
-    assert executor.history()[0]["state"] == "confirmed"
+    after = observe()
+    assert after.reload_count == before.reload_count + 1 and after.invocation_id == before.invocation_id
+    print("Two competing clients produced one signed reload.", flush=True)
 
     channel.sendall(b"next")
     restart_envelope = channel.recv(4096)
-    dispatch = service_gateway.apply
-
-    def exit_after_effect(*args, **kwargs):
-        dispatch(*args, **kwargs)
-        os._exit(37)
-
-    pid = os.fork()
-    if pid == 0:
-        with patch.object(service_gateway, "apply", exit_after_effect):
-            executor.execute(restart, restart_envelope)
-        os._exit(38)
-    _, status = os.waitpid(pid, 0)
-    assert os.waitstatus_to_exitcode(status) == 37
-    observed = service_gateway.observe()
-    assert observed.invocation_id != after.invocation_id
-    fresh = ControlledService(ServiceJournal(directory), source, keys=keys, clock=ManualClock())
-    assert fresh.reconcile() == "needs_review"
+    restart_packet = execute(restart, restart_envelope)
+    # The administrator kills the guard after systemd changes the invocation.
     try:
-        fresh.execute(restart, restart_envelope)
-    except RecoveryDenied:
+        assert request(restart_packet) == b""
+    except ConnectionResetError:
         pass
-    else:
-        raise RuntimeError("interrupted service request dispatched again")
-    assert service_gateway.observe() == observed
-    rows = executor.history()
-    assert [row["state"] for row in rows] == ["confirmed", "needs_review"]
-    assert rows[-1]["after_invocation"] == observed.invocation_id
-    print("Signed reload committed. Interrupted restart was recorded and never reissued.")
-
-    try:
-        fresh.review_binding()
-    except service_gateway.ServiceDenied:
-        pass
-    else:
-        raise RuntimeError("review allowed with live sockets")
-
-    Path(sys.argv[1]).touch()
-    for _ in range(60):
-        try:
-            binding, actor, trusted = fresh.review_binding()
-            break
-        except service_gateway.ServiceDenied:
-            time.sleep(0.25)
-    else:
-        raise RuntimeError("fixture did not drain")
+    wait_for(lambda: (ready.parent / "drained").exists())
+    observed = observe()
+    assert observed.invocation_id != after.invocation_id and observed.reload_count == 0
+    assert request(restart_packet) == b"blocked"
+    binding = loads_strict(request(b"?"))
+    assert binding["at_recovery"]["invocation_id"] == observed.invocation_id
     channel.sendall(canonical_json(binding))
     review = channel.recv(4096)
-    assert fresh.resolve(review) == "reviewed_unknown"
-    assert fresh.reconcile() is None
-    assert executor.history()[-1]["resolution"] == review
-    assert service_gateway.observe() == observed
-    print("Signed review closed the hold with outcome unknown and preserved the service.")
-
-    with journal.locked() as db:
-        db.execute("DELETE FROM operations WHERE state = 'reviewed_unknown'")
-    for check in (fresh.reconcile, fresh.history):
-        try:
-            check()
-        except RecoveryDenied:
-            continue
-        raise AssertionError("witness accepted truncated journal")
-    print("Independent witness rejected a truncated executor journal.")
+    assert request(b"R" + review) == b"reviewed_unknown"
+    assert request(b"R" + review) == b"blocked"
+    assert request(restart_packet) == b"blocked"
+    assert observe() == observed
+    print("Guard loss preserved the hold. Signed review closed it without a second restart.")

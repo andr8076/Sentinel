@@ -147,7 +147,7 @@ class SocketWitness:
 
 
 def serve():
-    uid = pwd.getpwnam("sentinel-phase4-exec").pw_uid
+    uid = pwd.getpwnam("sentinel-phase4-guard").pw_uid
     if not uid or os.geteuid() != pwd.getpwnam("sentinel-phase4-audit").pw_uid:
         raise RecoveryDenied("unexpected witness identity")
     ledger = Ledger(STORE)

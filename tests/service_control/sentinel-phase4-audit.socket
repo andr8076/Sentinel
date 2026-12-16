@@ -4,5 +4,5 @@ Description=Sentinel fixture audit endpoint
 [Socket]
 ListenSequentialPacket=/run/sentinel-phase4/audit.sock
 SocketUser=root
-SocketGroup=sentinel-phase4-exec
+SocketGroup=sentinel-phase4-guard
 SocketMode=0660

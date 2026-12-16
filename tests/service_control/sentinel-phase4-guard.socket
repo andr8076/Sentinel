@@ -1,0 +1,10 @@
+[Unit]
+Description=Signed Sentinel fixture request endpoint
+
+[Socket]
+ListenSequentialPacket=/run/sentinel-phase4/guard.sock
+SocketUser=root
+SocketGroup=sentinel-phase4-exec
+SocketMode=0660
+RemoveOnStop=yes
+Backlog=8

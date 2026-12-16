@@ -9,7 +9,7 @@ import struct
 import subprocess
 
 UNIT = "sentinel-phase4-fixture.service"
-ACCOUNT = "sentinel-phase4-exec"
+ACCOUNT = "sentinel-phase4-guard"
 UNIT_PATH = "/etc/systemd/system/" + UNIT
 SOCKET_DIRECTORY = "/run/sentinel-phase4"
 ACKNOWLEDGEMENT = b"sentinel-ok\n"
@@ -50,11 +50,11 @@ def _check_identity():
     try:
         account = pwd.getpwnam(ACCOUNT)
     except KeyError:
-        raise ServiceDenied("fixture executor account is missing") from None
+        raise ServiceDenied("fixture guard account is missing") from None
     if (account.pw_uid == 0 or os.getresuid() != (account.pw_uid,) * 3
             or os.getresgid() != (account.pw_gid,) * 3
             or set(os.getgroups()) - {account.pw_gid}):
-        raise ServiceDenied("fixture executor identity required")
+        raise ServiceDenied("fixture guard identity required")
 
 
 def observe():
