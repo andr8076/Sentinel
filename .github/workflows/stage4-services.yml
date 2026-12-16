@@ -1,0 +1,21 @@
+name: Stage 4 service gateway
+on:
+  workflow_dispatch:
+  push:
+    branches: [stage4-service-gateway]
+permissions:
+  contents: read
+jobs:
+  service-gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exercise the fixed systemd gateways
+        run: sudo --preserve-env=GITHUB_ACTIONS /bin/bash tests/service_control/run.sh
+      - name: Read fixture and handler logs
+        if: failure()
+        run: |
+          sudo journalctl -b --no-pager -u 'sentinel-phase4-*.service' -u 'sentinel-phase4-*.socket' -n 100 || true

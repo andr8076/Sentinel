@@ -1,0 +1,31 @@
+[Unit]
+Description=Sentinel fixed fixture restart handler
+
+[Service]
+Type=oneshot
+User=root
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/bin/systemctl --system --no-ask-password --no-pager --job-mode=fail restart -- sentinel-phase4-fixture.service
+ExecStartPost=/usr/bin/printf "sentinel-ok\\n"
+TimeoutStartSec=10s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CollectMode=inactive-or-failed

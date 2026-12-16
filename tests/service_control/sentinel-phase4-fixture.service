@@ -1,0 +1,17 @@
+[Unit]
+Description=Sentinel Phase 4 disposable service fixture
+
+[Service]
+Type=notify-reload
+NotifyAccess=main
+ExecStart=/usr/bin/python3 -I -S -B /opt/sentinel-phase4/fixture.py
+DynamicUser=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+TimeoutStartSec=5s
+TimeoutStopSec=5s

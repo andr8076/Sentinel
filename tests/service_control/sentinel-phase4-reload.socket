@@ -1,0 +1,12 @@
+[Unit]
+Description=Sentinel Phase 4 fixture reload endpoint
+
+[Socket]
+ListenStream=/run/sentinel-phase4/reload.sock
+Accept=yes
+SocketUser=root
+SocketGroup=sentinel-phase4-exec
+SocketMode=0660
+DirectoryMode=0755
+MaxConnections=1
+RemoveOnStop=yes
