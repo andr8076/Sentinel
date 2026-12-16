@@ -1,4 +1,5 @@
 """Independent, append-only transition commitments for one fixture journal."""
+from collections import namedtuple
 from contextlib import closing
 from hashlib import sha256
 import os
@@ -20,7 +21,11 @@ EMPTY = bytes(32)
 # recovery/result observation and optional acknowledgement.
 EVENT = struct.Struct("!32s32s32s32sB32s32s")
 STATES = ("prepared", "dispatching", "cancelled", "confirmed", "needs_review", "reviewed_unknown")
-NEXT = {0: (1, 2), 1: (2, 3, 4), 4: (5,)}
+PREPARED, DISPATCHING, CANCELLED, CONFIRMED, REVIEW, RESOLVED = range(len(STATES))
+NEXT = {PREPARED: (DISPATCHING, CANCELLED), DISPATCHING: (CANCELLED, CONFIRMED, REVIEW),
+        REVIEW: (RESOLVED,)}
+Record = namedtuple("Record", "prefix request proposal immutable state observation resolution")
+NO_OBSERVATION = sha256(canonical_json({"after": [None, None]})).digest()
 
 
 def digest(raw):
@@ -58,6 +63,40 @@ def provision(path):
         os.close(fd)
 
 
+def validate(previous, entry):
+    if type(entry) is not bytes or len(entry) != EVENT.size:
+        raise RecoveryDenied("malformed audit event")
+    old = Record(*EVENT.unpack(previous)) if previous else None
+    new = Record(*EVENT.unpack(entry))
+    if (new.state == RESOLVED) != (new.resolution != EMPTY):
+        raise RecoveryDenied("invalid resolution evidence")
+    if new.state in (PREPARED, DISPATCHING, CANCELLED) and new.observation != NO_OBSERVATION:
+        raise RecoveryDenied("unexpected service observation")
+    if new.state == CONFIRMED and new.observation == NO_OBSERVATION:
+        raise RecoveryDenied("missing service observation")
+    if new.state == PREPARED:
+        if new.prefix != (digest(previous) if previous else EMPTY) or (old and old.state in NEXT):
+            raise RecoveryDenied("invalid service history prefix")
+        return new.request, new.proposal
+    if (not old or old[:4] != new[:4] or new.state not in NEXT.get(old.state, ())
+            or (old.state == REVIEW and old.observation != new.observation)):
+        raise RecoveryDenied("unauthorized audit transition")
+    return None, None
+
+
+def replay(db):
+    previous = None
+    count = 0
+    for seq, entry, request, proposal in db.execute(
+            "SELECT seq, entry, request, proposal FROM events ORDER BY seq"):
+        count += 1
+        if (seq != count or count > 4 * MAX_ENTRIES
+                or validate(previous, entry) != (request, proposal)):
+            raise RecoveryDenied("inconsistent audit history")
+        previous = entry
+    return count, previous
+
+
 class Ledger:
     """Only the witness account opens this database. Never bootstrap on lookup."""
 
@@ -71,28 +110,16 @@ class Ledger:
                 db.execute("PRAGMA trusted_schema=OFF")
                 db.execute("PRAGMA synchronous=EXTRA")
                 db.execute("BEGIN IMMEDIATE")
-                row = db.execute("SELECT seq, entry FROM events ORDER BY seq DESC LIMIT 1").fetchone()
-                head = digest(row[1]) if row else EMPTY
+                count, previous = replay(db)
+                head = digest(previous) if previous else EMPTY
                 if packet == b"?" + head:
                     return
                 if len(packet) != 1 + EVENT.size or packet[:1] != b"+":
                     raise RecoveryDenied("service history mismatch")
-                entry = packet[1:]
-                new = EVENT.unpack(entry)
-                old = EVENT.unpack(row[1]) if row else None
-                if row and row[0] >= 4 * MAX_ENTRIES:
+                if count >= 4 * MAX_ENTRIES:
                     raise RecoveryDenied("audit capacity reached")
-                if new[4] == 0:
-                    if new[0] != head or (old and old[4] in NEXT):
-                        raise RecoveryDenied("invalid service history prefix")
-                    request, proposal = new[1:3]
-                else:
-                    if (not old or old[:4] != new[:4] or new[4] not in NEXT.get(old[4], ())
-                            or (old[4] == 4 and old[5] != new[5])):
-                        raise RecoveryDenied("unauthorized audit transition")
-                    request = proposal = None
-                if (new[4] == 5) != (new[6] != EMPTY):
-                    raise RecoveryDenied("invalid resolution evidence")
+                entry = packet[1:]
+                request, proposal = validate(previous, entry)
                 db.execute("INSERT INTO events(entry, request, proposal) VALUES (?, ?, ?)",
                            (entry, request, proposal))
                 db.execute("COMMIT")

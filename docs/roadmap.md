@@ -134,8 +134,17 @@ stops both sockets. The original outcome remains unknown.
 The [operator signing trial](https://github.com/andr8076/Sentinel/actions/runs/49744255978)
 used a controlling terminal to authorize reload and restart and to acknowledge
 the interruption. See [service signing](durability.md#service-signing).
-Independent audit anchoring, live privilege separation, and
-production key and clock management remain open.
+The [separate-account trial](https://github.com/andr8076/Sentinel/actions/runs/49748883412)
+ran the operator, executor and [audit witness](durability.md#independent-service-witness)
+under distinct UIDs. It checked the emergency stop, two processes racing
+one reload, witness restart, key isolation and detection of a truncated journal.
+
+Stage 4 remains open. The fixture executor still has direct access to
+the two action sockets. Enforce approval and audit at the effect boundary,
+test recovery from divergent histories, and prove host independence
+through boot and removal. Production key provisioning and trusted time
+across reboot remain open. The reversibility gate also needs evidence
+for each supported effect. A restart loses the old process and its memory.
 
 **Purpose.** Exactly one executor, capable of a minimal set of typed actions,
 with every effect journalled.

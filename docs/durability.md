@@ -322,9 +322,7 @@ blocks new dispatches and does not cancel jobs already accepted by systemd.
 
 The caller supplies a trusted, private journal directory on a local
 filesystem. The test verifies process interruption and durable replay.
-The journal lives under the fixture account and needs an independent
-witness before it can serve as production replay protection against
-a compromised account. Systemd restart cannot restore an old process or
+The controller checks the journal against the independent witness below. Systemd restart cannot restore an old process or
 its memory. Service operations remain limited to the disposable fixture.
 
 ### Closing an interrupted service request
@@ -393,5 +391,38 @@ Check the recovery observation against the current state before accepting
 the unknown outcome. Pass resolution.json to `resolve()`. The controller
 matches the evidence against its journal under lock. The terminal checks
 the original signature, live observation and gateway inactivity independently.
-The hosted test simulates the operator with a temporary key under the test
-account. Separate operator and executor accounts remain a deployment gate.
+The hosted test runs the terminal under a separate operator account with
+a disposable key. A private channel carries the public key, approvals and
+review evidence between the two test processes.
+
+### Independent service witness
+
+The fixture provisions one empty executor journal and one empty witness
+database together. The witness runs under sentinel-phase4-audit with
+its own 0700 state directory. A systemd-owned Unix sequential packet socket
+accepts fixed-size requests from the executor UID. The operator cannot
+connect to either the action sockets or the witness socket.
+
+The witness commits each transition with SQLite EXTRA synchronization.
+A preparation commits to the previous closed history, proposal ID, exact
+proposal bytes, approval, action and service precondition. Later transitions
+must retain that identity and follow the allowed state machine. An
+acknowledgement must retain the recovery observation. The witness rejects
+duplicate request IDs and proposal hashes. It replays its bounded event
+sequence on each exchange. The controller checks the ordered journal
+against the witness before execution, reconciliation, review and verified
+history reads. Use `ControlledService.history()` for verified reads.
+`ServiceJournal.history()` reads only local evidence.
+
+The executor commits locally first and waits for acknowledgement of
+dispatch intent before contacting systemd. An outage, timeout, or crash
+between the two commits can leave different histories. Freeze operations
+and preserve both databases for investigation. Never silently initialize
+a replacement ledger or import old evidence as trusted history. The
+schema migration preserves local rows but cannot attest past operations.
+
+The witness retains commitments, not backups of the signed documents.
+It cannot prove a reported effect occurred, prevent direct use of an
+action socket by an already compromised executor, or detect coordinated
+rollback of both stores. Production needs enforcement at the effect
+boundary and a trusted way to recover from divergent histories.

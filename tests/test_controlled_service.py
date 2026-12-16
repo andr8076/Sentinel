@@ -292,3 +292,12 @@ class ControlledServiceTests(unittest.TestCase):
             parts[4] = state
             self.assertRaises(RecoveryDenied, ledger.exchange, b"+" + EVENT.pack(*parts))
         ledger.exchange(b"?" + head)
+
+    def test_missing_intermediate_witness_event_blocks_reads(self):
+        import sqlite3
+        from contextlib import closing
+
+        self.hold()
+        with closing(sqlite3.connect(self.audit, isolation_level=None)) as db:
+            db.execute("DELETE FROM events WHERE seq = 2")
+        self.assertRaises(RecoveryDenied, self.fresh().history)
