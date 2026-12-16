@@ -17,7 +17,7 @@ fi
 useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$account"
 install -d -o root -g root -m 0755 /opt/sentinel-phase4 /run/sentinel-phase4
 install -m 0644 tests/terminal_support.py tests/service_control/{fixture.py,check.py,check_journal.py} \
-  src/{approve_service,operator_terminal,service_gateway,service_journal,controlled_service,controlled_restore,signed_restore,recovery_engine,recovery_store}.py /opt/sentinel-phase4/
+  src/{service_witness,approve_service,operator_terminal,service_gateway,service_journal,controlled_service,controlled_restore,signed_restore,recovery_engine,recovery_store}.py /opt/sentinel-phase4/
 install -d -m 0755 /opt/sentinel-phase4/{sentinel,fixtures,fixtures/proposals}
 install -m 0644 src/sentinel/*.py /opt/sentinel-phase4/sentinel/
 install -m 0644 fixtures/{state,policy}.json /opt/sentinel-phase4/fixtures/
@@ -26,7 +26,14 @@ install -m 0644 fixtures/proposals/{01_restart_demo_app,02_reload_demo_app_unapp
 install -m 0644 tests/service_control/{*.service,*.socket} /etc/systemd/system/
 install -m 0644 "tests/service_control/$fixture" "/etc/systemd/system/$control"
 
+audit=sentinel-phase4-audit
+useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$audit"
+mkdir -m 0700 "/var/lib/$audit"
+chown "$audit:$audit" "/var/lib/$audit"
+runuser -u "$audit" -- /usr/bin/python3 -s -B /opt/sentinel-phase4/service_witness.py initialize
+if runuser -u "$account" -- test -w "/var/lib/$audit/events.db"; then exit 1; fi
 systemctl daemon-reload
+systemctl start "$audit.socket"
 systemd-analyze verify "$fixture" "$control" sentinel-phase4-restart.socket sentinel-phase4-reload.socket
 systemctl start "$fixture" "$control" sentinel-phase4-restart.socket sentinel-phase4-reload.socket
 control_id=$(systemctl show -p InvocationID --value "$control")
@@ -73,6 +80,13 @@ done
 [[ -e "$signal_dir/ready" ]]
 systemctl stop sentinel-phase4-restart.socket sentinel-phase4-reload.socket
 wait "$review_pid"
+systemctl stop "$audit.socket" "$audit.service"
+runuser -u "$audit" -- /usr/bin/python3 -I -c '
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    assert db.execute("SELECT count(*) FROM events").fetchone() == (7,)
+print("Seven durable transitions retained under the independent witness account.")
+' "/var/lib/$audit/events.db"
 [[ $(systemctl show -p InvocationID --value "$control") == "$control_id" ]]
 systemctl stop sentinel-phase4-restart.socket sentinel-phase4-reload.socket "$fixture" "$control"
 echo "Verified socket permissions and confirmed that neither operation reached the control unit."

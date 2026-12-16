@@ -16,6 +16,7 @@ from sentinel.recovery import RecoveryDenied
 from sentinel.trust import SwapTrustedSource
 from service_gateway import Operation, ServiceDenied, ServiceReceipt, ServiceUncertain, Snapshot
 from service_journal import ServiceJournal
+from service_witness import Ledger, provision
 from signed_restore import ApprovalKeys
 
 RAW = support.proposal_bytes("01_restart_demo_app.json")
@@ -32,6 +33,8 @@ class ControlledServiceTests(unittest.TestCase):
         self.directory = Path(tmp.name)
         self.journal = ServiceJournal(self.directory)
         self.journal.initialize()
+        self.audit = self.directory / "audit.db"
+        provision(self.audit)
         self.clock = ManualClock()
         self.source = SwapTrustedSource(support.make_state())
         self.signer = Ed25519PrivateKey.generate()
@@ -42,7 +45,7 @@ class ControlledServiceTests(unittest.TestCase):
 
     def fresh(self):
         return ControlledService(ServiceJournal(self.directory), self.source,
-                                 keys=self.keys, clock=self.clock)
+                                 keys=self.keys, clock=self.clock, witness=Ledger(self.audit))
 
     def envelope(self, *, before=OLD, domain=DOMAIN):
         auth, actor = authorize_operator(self.executor.broker, RAW)

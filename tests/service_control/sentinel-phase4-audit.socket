@@ -1,0 +1,8 @@
+[Unit]
+Description=Sentinel fixture audit endpoint
+
+[Socket]
+ListenSequentialPacket=/run/sentinel-phase4/audit.sock
+SocketUser=root
+SocketGroup=sentinel-phase4-exec
+SocketMode=0660

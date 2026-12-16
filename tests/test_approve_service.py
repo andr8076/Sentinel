@@ -17,6 +17,7 @@ from sentinel.recovery import RecoveryDenied
 from sentinel.trust import StaticTrustedSource, load_trusted_state
 from service_gateway import ServiceDenied, ServiceUncertain, Snapshot
 from service_journal import ServiceJournal
+from service_witness import Ledger, provision
 from signed_restore import ApprovalKeys
 
 RAW = support.proposal_bytes("01_restart_demo_app.json")
@@ -38,9 +39,10 @@ class ServiceSigningTests(unittest.TestCase):
         self.keys = ApprovalKeys(self.args.instance_id, {"synthetic-admin": self.public})
         journal = ServiceJournal(self.root)
         journal.initialize()
+        provision(self.root / "audit.db")
         self.executor = ControlledService(
             journal, StaticTrustedSource(load_trusted_state(self.args.trusted_root)),
-            keys=self.keys, clock=ManualClock())
+            keys=self.keys, clock=ManualClock(), witness=Ledger(self.root / "audit.db"))
 
     def incident(self):
         with (patch("service_gateway.observe", return_value=OLD),

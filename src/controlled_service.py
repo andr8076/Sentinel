@@ -1,4 +1,5 @@
 """Signed dispatch and startup reconciliation for the fixed service fixture."""
+from contextlib import contextmanager
 from dataclasses import asdict
 from hashlib import sha256
 import sqlite3
@@ -6,6 +7,7 @@ import sqlite3
 from controlled_restore import authorize_operator
 import service_gateway
 from service_journal import MAX_ENTRIES, PENDING, transition
+from service_witness import SocketWitness, projection
 from sentinel.broker import SimulatedRepairBroker
 from sentinel.recovery import RecoveryDenied
 from signed_restore import ApprovalKeys
@@ -34,12 +36,26 @@ def proposal_binding(proposal, before):
 
 
 class ControlledService:
-    def __init__(self, journal, source, *, keys, clock):
+    def __init__(self, journal, source, *, keys, clock, witness=None):
         if type(keys) is not ApprovalKeys or clock is None:
             raise ValueError("trusted approval keys and clock required")
         self.journal = journal
+        self.witness = SocketWitness() if witness is None else witness
         self.keys = keys
         self.broker = SimulatedRepairBroker(source, clock=clock)
+
+    @contextmanager
+    def _verified(self):
+        with self.journal.locked() as db:
+            self.witness.exchange(b"?" + projection(db)[0])
+            yield db
+
+    def _publish(self, db):
+        self.witness.exchange(b"+" + projection(db)[1])
+
+    def history(self):
+        with self._verified() as db:
+            return tuple(dict(row) for row in db.execute("SELECT * FROM operations ORDER BY rowid"))
 
     def _enabled(self):
         try:
@@ -61,7 +77,7 @@ class ControlledService:
     def execute(self, raw, envelope):
         if type(raw) is not bytes:
             raise RecoveryDenied("immutable proposal required")
-        with self.journal.locked() as db:
+        with self._verified() as db:
             self._enabled()
             if db.execute(f"SELECT 1 FROM operations WHERE {PENDING}").fetchone():
                 raise RecoveryDenied("unresolved service operation")
@@ -79,6 +95,7 @@ class ControlledService:
                     VALUES (?, ?, ?, ?, ?, ?, ?, 'prepared')
                 """, (proposal_id, auth.proposal_digest, proposal.action_type, envelope, raw,
                       before.invocation_id, before.reload_count))
+                self._publish(db)
             except sqlite3.IntegrityError as exc:
                 raise RecoveryDenied("proposal or approval already recorded") from exc
             try:
@@ -87,19 +104,24 @@ class ControlledService:
                     raise RecoveryDenied("authority changed before service dispatch")
             except RecoveryDenied:
                 transition(db, proposal_id, "prepared", "cancelled")
+                self._publish(db)
                 raise
             transition(db, proposal_id, "prepared", "dispatching")
+            self._publish(db)
             try:
+                self._enabled()
                 receipt = service_gateway.apply(OPERATIONS[proposal.action_type], expected=before)
             except service_gateway.ServiceDenied:
                 transition(db, proposal_id, "dispatching", "cancelled")
+                self._publish(db)
                 raise
             transition(db, proposal_id, "dispatching", "confirmed", receipt.after)
+            self._publish(db)
             return receipt
 
     def reconcile(self):
         """Close a never-dispatched intent or hold an uncertain one for review."""
-        with self.journal.locked() as db:
+        with self._verified() as db:
             intent = db.execute(f"SELECT * FROM operations WHERE {PENDING}").fetchone()
             if intent is None:
                 return None
@@ -107,6 +129,7 @@ class ControlledService:
             state = intent["state"]
             if state == "prepared":
                 transition(db, proposal_id, state, "cancelled")
+                self._publish(db)
                 return "cancelled"
             if state == "dispatching":
                 try:
@@ -114,6 +137,7 @@ class ControlledService:
                 except service_gateway.ServiceDenied:
                     observed = None
                 transition(db, proposal_id, state, "needs_review", observed)
+                self._publish(db)
             return "needs_review"
 
     def _review(self, db):
@@ -139,12 +163,12 @@ class ControlledService:
 
     def review_binding(self):
         """Return the exact incident and observation for a separate signature."""
-        with self.journal.locked() as db:
+        with self._verified() as db:
             return self._review(db)
 
     def resolve(self, envelope):
         """Release one hold without claiming success or repeating any action."""
-        with self.journal.locked() as db:
+        with self._verified() as db:
             binding, actor, trusted = self._review(db)
             signer, digest, expiry = self.keys.verify_bound(envelope, REVIEW_DOMAIN, binding)
             if signer != actor or trusted != digest:
@@ -157,4 +181,5 @@ class ControlledService:
             """, (envelope, binding["proposal_id"]))
             if result.rowcount != 1:
                 raise RecoveryDenied("service hold changed")
+            self._publish(db)
             return "reviewed_unknown"

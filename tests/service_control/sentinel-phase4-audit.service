@@ -1,0 +1,18 @@
+[Unit]
+Description=Sentinel fixture independent audit witness
+
+[Service]
+User=sentinel-phase4-audit
+Group=sentinel-phase4-audit
+ExecStart=/usr/bin/python3 -s -B /opt/sentinel-phase4/service_witness.py
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/sentinel-phase4-audit
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+UMask=0077

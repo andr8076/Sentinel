@@ -2,7 +2,7 @@ name: Stage 4 service gateway
 on:
   workflow_dispatch:
   push:
-    branches: [stage4-service-gateway, stage4-service-journal, stage4-service-review, stage4-service-signing]
+    branches: [stage4-service-gateway, stage4-service-journal, stage4-service-review, stage4-service-signing, stage4-independent-witness]
 permissions:
   contents: read
 jobs:

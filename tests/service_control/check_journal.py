@@ -72,10 +72,40 @@ with tempfile.TemporaryDirectory() as directory:
     journal.initialize()
     executor = ControlledService(journal, source, keys=keys, clock=ManualClock())
     reload_envelope = sign("02_reload_demo_app_unapproved.json")
-    receipt = executor.execute(reload, reload_envelope)
-    assert receipt.after.reload_count == receipt.before.reload_count + 1
-    assert journal.history()[0]["approval"] == reload_envelope
-    assert journal.history()[0]["state"] == "confirmed"
+    before = service_gateway.observe()
+    stop = root / "DISABLED"
+    stop.touch()
+    try:
+        executor.execute(reload, reload_envelope)
+    except RecoveryDenied:
+        pass
+    else:
+        raise AssertionError("emergency stop ignored")
+    assert service_gateway.observe() == before and not executor.history()
+    stop.unlink()
+    reader, writer = os.pipe()
+    workers = []
+    for _ in range(2):
+        child = os.fork()
+        if child == 0:
+            os.close(writer)
+            os.read(reader, 1)
+            try:
+                executor.execute(reload, reload_envelope)
+            except RecoveryDenied:
+                os._exit(22)
+            os._exit(0)
+        workers.append(child)
+    os.close(reader)
+    os.write(writer, b"go")
+    os.close(writer)
+    assert sorted(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) for pid in workers) == [0, 22]
+    after = service_gateway.observe()
+    assert after.reload_count == before.reload_count + 1
+    assert after.invocation_id == before.invocation_id
+    print("Emergency stop worked and two competing executors produced one reload.")
+    assert executor.history()[0]["approval"] == reload_envelope
+    assert executor.history()[0]["state"] == "confirmed"
 
     restart_envelope = sign("01_restart_demo_app.json")
     dispatch = service_gateway.apply
@@ -92,7 +122,7 @@ with tempfile.TemporaryDirectory() as directory:
     _, status = os.waitpid(pid, 0)
     assert os.waitstatus_to_exitcode(status) == 37
     observed = service_gateway.observe()
-    assert observed.invocation_id != receipt.after.invocation_id
+    assert observed.invocation_id != after.invocation_id
     fresh = ControlledService(ServiceJournal(directory), source, keys=keys, clock=ManualClock())
     assert fresh.reconcile() == "needs_review"
     try:
@@ -102,7 +132,7 @@ with tempfile.TemporaryDirectory() as directory:
     else:
         raise RuntimeError("interrupted service request dispatched again")
     assert service_gateway.observe() == observed
-    rows = journal.history()
+    rows = executor.history()
     assert [row["state"] for row in rows] == ["confirmed", "needs_review"]
     assert rows[-1]["after_invocation"] == observed.invocation_id
     print("Signed reload committed. Interrupted restart was recorded and never reissued.")
@@ -126,6 +156,16 @@ with tempfile.TemporaryDirectory() as directory:
     review = sign("01_restart_demo_app.json", binding)
     assert fresh.resolve(review) == "reviewed_unknown"
     assert fresh.reconcile() is None
-    assert journal.history()[-1]["resolution"] == review
+    assert executor.history()[-1]["resolution"] == review
     assert service_gateway.observe() == observed
     print("Signed review closed the hold with outcome unknown and preserved the service.")
+
+    with journal.locked() as db:
+        db.execute("DELETE FROM operations WHERE state = 'reviewed_unknown'")
+    for check in (fresh.reconcile, fresh.history):
+        try:
+            check()
+        except RecoveryDenied:
+            continue
+        raise AssertionError("witness accepted truncated journal")
+    print("Independent witness rejected a truncated executor journal.")
