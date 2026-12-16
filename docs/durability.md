@@ -290,6 +290,45 @@ the trusted approval. Signing requires typing the full review fingerprint
 and entering the key passphrase on the terminal. Redirect stdout to a
 private file to save the canonical envelope for the signed executor.
 
+## Service request boundary
+
+The GitHub fixture gives the executor account access to one systemd
+sequential-packet socket, /run/sentinel-phase4/guard.sock. Only the
+dedicated guard account can open the two fixed effect sockets and the
+witness socket. The guard owns the private service journal. Its systemd unit
+runs without capabilities and with a read-only system tree except for
+its state directory. Each side checks kernel peer credentials.
+
+The guard takes one bounded request per connection. It loads the instance,
+operator public key, boot ID and policy from root-owned files. The executor
+cannot supply a unit path, trusted identity, time, policy or audit head.
+The guard reconciles interrupted intents before handling a new request.
+It checks the service precondition again after witnessing dispatch intent,
+then rechecks the proposal, approval, key provisioning and emergency stop
+immediately before connecting. The administrator can create
+/run/sentinel-phase4/DISABLED to block new dispatches. To drain the fixture,
+stop the two action sockets and wait for accepted jobs to finish.
+
+Use `service_guard.request(service_guard.execute_packet(raw, envelope))`
+from the fixture executor with the exact proposal and signed envelope bytes.
+A confirmed result means the postcondition and witness acknowledgement both
+succeeded. A blocked request cannot establish the outcome of an earlier
+request. Treat a lost response as unknown. Do not retry an action to find
+out what happened. After draining, the executor can request incident evidence
+with `request(b"?")` and submit a signed acknowledgement with
+`request(b"R" + resolution)`. The trusted operator retains the original
+approval independently.
+
+The harness provisions a random instance ID and one operator public key
+over a private startup channel. It gives the disposable approval records
+ten minutes on CLOCK_BOOTTIME and signs for three minutes. A different
+Linux boot ID prevents further approvals under these credentials. This
+limits the trial to one boot. It does not establish trusted wall time,
+rotation or recovery of outstanding holds after a real reboot.
+The guard and administrator are trusted. A compromised executor can
+withhold messages or submit valid unused approvals within their scope,
+but cannot issue a raw restart or reload through its own socket grants.
+
 ## Service operation journal
 
 `src/controlled_service.py` accepts typed restart and reload proposals for the
@@ -297,8 +336,8 @@ disposable demo service. It requires the existing broker decision and an
 Ed25519 envelope signed under the service-specific domain. Claims bind the
 verb, fixed unit, proposal ID and digest, operator, instance ID, expiry,
 trusted-state digest, and observed invocation and reload count. The test
-generates an ephemeral key and signs these claims directly. The terminal
-signer currently supports configuration restore.
+uses an ephemeral operator key and drives the terminal signer for
+restart, reload and acknowledgement.
 
 The controller holds a directory lock from intake through result recording.
 It saves the exact proposal, signed envelope, precondition and state in
@@ -371,8 +410,8 @@ python3 -m approve_service authorize "${common[@]}" --key operator.pem > approva
 Without a key the command prints a preview. Check the action, reason,
 unit, observed invocation, reload count and signed claims. Signing requires
 the complete fingerprint on the controlling terminal and a passphrase.
-Only the signed envelope goes to stdout. Pass its exact bytes to
-`ControlledService.execute` with the original proposal. The command itself
+Only the signed envelope goes to stdout. Send its exact bytes with the original proposal through the
+[service request boundary](#service-request-boundary). The command itself
 never dispatches. The checked-in reload fixture is deliberately unapproved.
 
 For a hold, export the first value of `review_binding()` as canonical JSON
@@ -388,7 +427,7 @@ python3 -m approve_service "${review[@]}" --key operator.pem > resolution.json
 ```
 
 Check the recovery observation against the current state before accepting
-the unknown outcome. Pass resolution.json to `resolve()`. The controller
+the unknown outcome. Send resolution.json through the guard for `resolve()`. The controller
 matches the evidence against its journal under lock. The terminal checks
 the original signature, live observation and gateway inactivity independently.
 The hosted test runs the terminal under a separate operator account with
@@ -397,11 +436,11 @@ review evidence between the two test processes.
 
 ### Independent service witness
 
-The fixture provisions one empty executor journal and one empty witness
+The fixture provisions one empty guard journal and one empty witness
 database together. The witness runs under sentinel-phase4-audit with
 its own 0700 state directory. A systemd-owned Unix sequential packet socket
-accepts fixed-size requests from the executor UID. The operator cannot
-connect to either the action sockets or the witness socket.
+accepts fixed-size requests from the guard UID. Neither operator nor
+executor can connect directly to action or witness sockets.
 
 The witness commits each transition with SQLite EXTRA synchronization.
 A preparation commits to the previous closed history, proposal ID, exact
@@ -414,7 +453,7 @@ against the witness before execution, reconciliation, review and verified
 history reads. Use `ControlledService.history()` for verified reads.
 `ServiceJournal.history()` reads only local evidence.
 
-The executor commits locally first and waits for acknowledgement of
+The guard commits locally first and waits for acknowledgement of
 dispatch intent before contacting systemd. An outage, timeout, or crash
 between the two commits can leave different histories. Freeze operations
 and preserve both databases for investigation. Never silently initialize
@@ -423,6 +462,6 @@ schema migration preserves local rows but cannot attest past operations.
 
 The witness retains commitments, not backups of the signed documents.
 It cannot prove a reported effect occurred, prevent direct use of an
-action socket by an already compromised executor, or detect coordinated
-rollback of both stores. Production needs enforcement at the effect
-boundary and a trusted way to recover from divergent histories.
+action socket by a compromised guard, or detect coordinated rollback of
+both stores. Production needs a trusted way to recover from divergent
+histories.

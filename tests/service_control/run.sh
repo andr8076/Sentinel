@@ -73,11 +73,15 @@ with socket.socket(socket.AF_UNIX) as sock:
 done
 
 before=$(systemctl show -p InvocationID --value "$fixture")
-for unit in "$fixture" "$control"; do
-  if runuser -u "$account" -- /usr/bin/systemctl --system --no-ask-password --job-mode=fail restart "$unit"; then
-    echo "The client account unexpectedly has direct systemd authority." >&2
-    exit 1
-  fi
+for role in "$account" "$guard"; do
+  for unit in "$fixture" "$control"; do
+    for verb in restart reload; do
+      if runuser -u "$role" -- /usr/bin/systemctl --system --no-ask-password --job-mode=fail "$verb" "$unit"; then
+        echo "Unexpected direct systemd authority for $role" >&2
+        exit 1
+      fi
+    done
+  done
 done
 [[ $(systemctl show -p InvocationID --value "$fixture") == "$before" ]]
 [[ $(systemctl show -p InvocationID --value "$control") == "$control_id" ]]
@@ -141,5 +145,22 @@ with sqlite3.connect(sys.argv[1]) as db:
 print("Seven durable transitions retained under the independent witness account.")
 ' "/var/lib/$audit/events.db"
 [[ $(systemctl show -p InvocationID --value "$control") == "$control_id" ]]
-systemctl stop sentinel-phase4-restart.socket sentinel-phase4-reload.socket "$fixture" "$control"
+# Remove only the disposable guard, witness and gateway units installed above.
+for name in guard audit restart reload; do
+  rm "/etc/systemd/system/sentinel-phase4-$name.socket"
+done
+rm /etc/systemd/system/sentinel-phase4-{guard,audit,restart@,reload@}.service
+rm /etc/systemd/system/sentinel-phase4-restart@.service.d/window.conf
+systemctl daemon-reload
+for name in guard audit restart reload; do
+  [[ $(systemctl show -p LoadState --value "sentinel-phase4-$name.socket") == not-found ]]
+done
+[[ $(systemctl show -p InvocationID --value "$fixture") == "$current" ]]
+[[ $(systemctl show -p InvocationID --value "$control") == "$control_id" ]]
+systemctl is-active --quiet "$fixture"
+systemctl is-active --quiet "$control"
+systemctl reload "$fixture"
+[[ $(systemctl show -p StatusText --value "$fixture") == "phase4 reloads=1" ]]
+echo "Both services survived gateway removal and the fixture reloaded independently."
+systemctl stop "$fixture" "$control"
 echo "Verified socket permissions and confirmed that neither operation reached the control unit."

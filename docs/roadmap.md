@@ -139,10 +139,18 @@ ran the operator, executor and [audit witness](durability.md#independent-service
 under distinct UIDs. It checked the emergency stop, two processes racing
 one reload, witness restart, key isolation and detection of a truncated journal.
 
-Stage 4 remains open. The fixture executor still has direct access to
-the two action sockets. Enforce approval and audit at the effect boundary,
-test recovery from divergent histories, and prove host independence
-through boot and removal. Production key provisioning and trusted time
+The [signed guard trial](https://github.com/andr8076/Sentinel/actions/runs/49758842336)
+removed direct executor access to service actions, journal and witness.
+A [dedicated guard](durability.md#service-request-boundary) checks signed
+requests, records witnessed intent and alone holds the two socket grants.
+The runner killed it after a real restart and verified that recovery kept
+the result on hold until signed acknowledgement. The removal check
+uninstalls the fixture gateway units, checks that both services stay up
+and reloads the managed fixture independently. This covers a running host.
+
+Stage 4 remains open. Test recovery from divergent histories and prove
+host independence through boot and removal. The fixture binds approvals
+to a single Linux boot. Production key provisioning and trusted time
 across reboot remain open. The reversibility gate also needs evidence
 for each supported effect. A restart loses the old process and its memory.
 
