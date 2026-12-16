@@ -16,7 +16,13 @@ fi
 
 useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$account"
 install -d -o root -g root -m 0755 /opt/sentinel-phase4 /run/sentinel-phase4
-install -m 0644 tests/service_control/{fixture.py,check.py} src/service_gateway.py /opt/sentinel-phase4/
+install -m 0644 tests/service_control/{fixture.py,check.py,check_journal.py} \
+  src/{service_gateway,service_journal,controlled_service,controlled_restore,signed_restore,recovery_engine,recovery_store}.py /opt/sentinel-phase4/
+install -d -m 0755 /opt/sentinel-phase4/{sentinel,fixtures,fixtures/proposals}
+install -m 0644 src/sentinel/*.py /opt/sentinel-phase4/sentinel/
+install -m 0644 fixtures/{state,policy}.json /opt/sentinel-phase4/fixtures/
+install -m 0644 fixtures/proposals/{01_restart_demo_app,02_reload_demo_app_unapproved}.json \
+  /opt/sentinel-phase4/fixtures/proposals/
 install -m 0644 tests/service_control/{*.service,*.socket} /etc/systemd/system/
 install -m 0644 "tests/service_control/$fixture" "/etc/systemd/system/$control"
 
@@ -55,6 +61,7 @@ done
 [[ $(systemctl show -p InvocationID --value "$control") == "$control_id" ]]
 
 runuser -u "$account" -- /usr/bin/python3 -s -B /opt/sentinel-phase4/check.py
+runuser -u "$account" -- /usr/bin/python3 -s -B /opt/sentinel-phase4/check_journal.py
 [[ $(systemctl show -p InvocationID --value "$control") == "$control_id" ]]
 systemctl stop sentinel-phase4-restart.socket sentinel-phase4-reload.socket "$fixture" "$control"
 echo "Verified socket permissions and confirmed that neither operation reached the control unit."

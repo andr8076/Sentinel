@@ -96,12 +96,14 @@ def _request(operation):
                 raise ServiceUncertain("gateway acknowledgement missing")
 
 
-def apply(operation):
+def apply(operation, *, expected=None):
     """Dispatch once and verify the resulting state for the disposable fixture."""
     if type(operation) is not Operation:
         raise ServiceDenied("operation must be an allowlisted verb")
     _check_identity()
     before = observe()
+    if expected is not None and before != expected:
+        raise ServiceDenied("service state changed before dispatch")
     try:
         _request(operation)
         after = observe()

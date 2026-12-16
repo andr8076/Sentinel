@@ -289,3 +289,39 @@ with mode 0600 or 0400. Register its public key for the operator named in
 the trusted approval. Signing requires typing the full review fingerprint
 and entering the key passphrase on the terminal. Redirect stdout to a
 private file to save the canonical envelope for the signed executor.
+
+## Service operation journal
+
+`src/controlled_service.py` accepts typed restart and reload proposals for the
+disposable demo service. It requires the existing broker decision and an
+Ed25519 envelope signed under the service-specific domain. Claims bind the
+verb, fixed unit, proposal ID and digest, operator, instance ID, expiry,
+trusted-state digest, and observed invocation and reload count. The test
+generates an ephemeral key and signs these claims directly. The terminal
+signer currently supports configuration restore.
+
+The controller holds a directory lock from intake through result recording.
+It saves the exact proposal, signed envelope, precondition and state in
+SQLite using DELETE journal mode and EXTRA synchronization. The controller
+records dispatch intent before connecting to the fixed socket. Both the
+proposal ID and the proposal digest are unique for the life of the journal.
+
+| State at startup | Recovery behavior |
+| --- | --- |
+| Prepared | Close as cancelled. The controller could not have connected. |
+| Dispatching | Preserve the observed state if readable and hold for review. |
+| Needs review | Keep the hold in place and deny further service requests. |
+| Confirmed or cancelled | Preserve the outcome and reject another use of the same proposal. |
+
+A changed invocation after an interruption is evidence of a change, with
+no attribution to the pending request. Startup never connects to an action
+socket and cannot clear an ambiguous result. In-flight service operations
+may finish after the process that requested them exits. The DISABLED flag
+blocks new dispatches and does not cancel jobs already accepted by systemd.
+
+The caller supplies a trusted, private journal directory on a local
+filesystem. The test verifies process interruption and durable replay.
+The journal lives under the fixture account and needs an independent
+witness before it can serve as production replay protection against
+a compromised account. Systemd restart cannot restore an old process or
+its memory. Service operations remain limited to the disposable fixture.

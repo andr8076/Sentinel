@@ -37,6 +37,14 @@ class ApprovalKeys:
         return self._verify(row.evidence.encode("ascii"), row)
 
     def _verify(self, envelope, row):
+        return self.verify_bound(envelope, DOMAIN, {
+            "transaction": row.tx,
+            "proposal_digest": row.approval,
+            "before": row.before,
+            "after": row.after,
+        })
+
+    def verify_bound(self, envelope, domain, expected):
         if type(envelope) is not bytes or not 1 <= len(envelope) <= MAX_APPROVAL_EVIDENCE:
             raise RecoveryDenied("bounded signed approval required")
         try:
@@ -53,18 +61,15 @@ class ApprovalKeys:
                     or type(signature) is not str or not SIGNATURE.fullmatch(signature)):
                 raise RecoveryDenied("malformed signed approval")
             binding = {
+                **expected,
                 "audience": self._audience,
                 "actor": actor,
                 "expires_ns": expires,
                 "trusted_digest": trusted,
-                "transaction": row.tx,
-                "proposal_digest": row.approval,
-                "before": row.before,
-                "after": row.after,
             }
             if claims != binding:
-                raise RecoveryDenied("signed approval does not match the restore")
-            self._keys[actor].verify(bytes.fromhex(signature), DOMAIN + canonical_json(binding))
+                raise RecoveryDenied("signed approval does not match the operation")
+            self._keys[actor].verify(bytes.fromhex(signature), domain + canonical_json(binding))
         except (InvalidSignature, KeyError, TypeError, ValueError) as exc:
             raise RecoveryDenied("signed approval verification failed") from exc
         return actor, trusted, expires

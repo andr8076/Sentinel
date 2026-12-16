@@ -124,10 +124,13 @@ connection. The executor account has no direct systemd management grant.
 The client verifies the invocation and reload result and reports ambiguity
 without retrying.
 
-Service actions still need signed approvals, durable intent and startup
-reconciliation before they can join the executor. The fixture sockets are
-installed only by the disposable runner test. Live privilege separation
-and production key and clock management remain open.
+The fixture service controller verifies signatures and persists intent
+before dispatch. It cancels interruptions before dispatch and holds
+ambiguous outcomes for review. The [service journal contract](durability.md#service-operation-journal)
+describes the recovery states. The fixture sockets are installed only by
+the disposable runner test. Operator-facing service signing, authenticated
+resolution, independent audit anchoring, live privilege separation, and
+production key and clock management remain open.
 
 **Purpose.** Exactly one executor, capable of a minimal set of typed actions,
 with every effect journalled.

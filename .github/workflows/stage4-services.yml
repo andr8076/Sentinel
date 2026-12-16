@@ -2,7 +2,7 @@ name: Stage 4 service gateway
 on:
   workflow_dispatch:
   push:
-    branches: [stage4-service-gateway]
+    branches: [stage4-service-gateway, stage4-service-journal]
 permissions:
   contents: read
 jobs:
@@ -13,6 +13,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Install approval verification dependency
+        run: |
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=15 update -qq
+          sudo apt-get install -y --no-install-recommends python3-cryptography
       - name: Exercise the fixed systemd gateways
         run: sudo --preserve-env=GITHUB_ACTIONS /bin/bash tests/service_control/run.sh
       - name: Read fixture and handler logs

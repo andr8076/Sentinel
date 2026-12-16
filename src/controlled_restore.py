@@ -21,6 +21,23 @@ class Receipt:
     anchor: tuple[int, str]
 
 
+def authorize_operator(broker, raw):
+    """Run the broker gates and require an explicit operator approval."""
+    auth = broker.evaluate(raw)
+    if not isinstance(auth, Authorization):
+        raise RecoveryDenied(auth.code)
+    proposal = auth.proposal
+    state = broker._trusted()
+    if isinstance(state, Denial):
+        raise RecoveryDenied(state.code)
+    rule = state.policy.lookup(proposal.action_type, proposal.target)
+    approval = state.approvals.get(auth.proposal_digest)
+    if (state.digest != auth.trusted_digest or approval is None
+            or rule is None or rule.approval != APPROVAL_REQUIRED):
+        raise RecoveryDenied("explicit approval required")
+    return auth, approval.approved_by
+
+
 class ControlledRestore:
     """Trusted harness supplies a private demo tree, witness and simulated authority."""
 
@@ -29,22 +46,12 @@ class ControlledRestore:
         self._broker = SimulatedRepairBroker(source, clock=clock, audit=audit)
 
     def _authorize(self, raw):
-        auth = self._broker.evaluate(raw)
-        if not isinstance(auth, Authorization):
-            raise RecoveryDenied(auth.code)
+        auth, actor = authorize_operator(self._broker, raw)
         proposal = auth.proposal
         if (proposal.action_type != "config.restore" or proposal.target != "demo-app"
                 or dict(proposal.params) != {"snapshot": "baseline"}):
             raise RecoveryDenied("outside the fixture executor allowlist")
-        state = self._broker._trusted()
-        if isinstance(state, Denial):
-            raise RecoveryDenied(state.code)
-        rule = state.policy.lookup(proposal.action_type, proposal.target)
-        approval = state.approvals.get(auth.proposal_digest)
-        if (state.digest != auth.trusted_digest or approval is None
-                or rule is None or rule.approval != APPROVAL_REQUIRED):
-            raise RecoveryDenied("explicit approval required")
-        return auth, approval.approved_by
+        return auth, actor
 
     def execute(self, raw):
         return self._execute(raw)
