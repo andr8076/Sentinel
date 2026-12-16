@@ -11,7 +11,7 @@ import time
 from controlled_service import ControlledService
 from sentinel.jsonutil import canonical_json, MAX_DOCUMENT_BYTES
 from sentinel.recovery import MAX_APPROVAL_EVIDENCE, RecoveryDenied
-from sentinel.trust import load_trusted_state, StaticTrustedSource
+from sentinel.trust import load_trusted_state
 from service_gateway import ACCOUNT, ServiceDenied, ServiceUncertain
 from service_journal import ServiceJournal
 from service_witness import peer
@@ -48,11 +48,53 @@ class Guard(ControlledService):
         raise RecoveryDenied("administrator emergency stop")
 
 
+def provisioning():
+    return ((TRUST / "audience").read_text("ascii").strip(),
+            (TRUST / "operator.pub").read_bytes(), (TRUST / "boot").read_bytes())
+
+
+class GuardSource:
+    def __init__(self):
+        self.identity = provisioning()
+
+    def snapshot(self):
+        state = load_trusted_state(TRUST)
+        if provisioning() != self.identity:
+            raise RecoveryDenied("guard provisioning changed")
+        return state
+
+
 def load_guard():
-    audience = (TRUST / "audience").read_text("ascii").strip()
-    keys = ApprovalKeys(audience, {"synthetic-admin": (TRUST / "operator.pub").read_bytes()})
-    return Guard(ServiceJournal(JOURNAL), StaticTrustedSource(load_trusted_state(TRUST)),
-                 keys=keys, clock=BootClock((TRUST / "boot").read_bytes()))
+    source = GuardSource()
+    audience, public, boot = source.identity
+    keys = ApprovalKeys(audience, {"synthetic-admin": public})
+    return Guard(ServiceJournal(JOURNAL), source, keys=keys, clock=BootClock(boot))
+
+
+def execute_packet(raw, envelope):
+    if (type(raw) is not bytes or not 1 <= len(raw) <= MAX_DOCUMENT_BYTES
+            or type(envelope) is not bytes or not 1 <= len(envelope) <= MAX_APPROVAL_EVIDENCE):
+        raise RecoveryDenied("bounded proposal and signature required")
+    return HEADER.pack(b"E", len(raw)) + raw + envelope
+
+
+def request(packet):
+    """Single exchange. There is no automatic replay on timeout or lost reply."""
+    if type(packet) is not bytes or not 1 <= len(packet) <= LIMIT:
+        raise RecoveryDenied("bounded guard request required")
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as connection:
+            connection.settimeout(30)
+            connection.connect(ENDPOINT)
+            if peer(connection)[:2] != (1, 0):
+                raise RecoveryDenied("expected systemd guard listener")
+            connection.sendall(packet)
+            response = connection.recv(4097)
+    except OSError as exc:
+        raise ServiceUncertain("guard response unavailable") from exc
+    if not response or response == b"unknown" or len(response) > 4096:
+        raise ServiceUncertain("guard outcome unavailable")
+    return response
 
 
 def handle(guard, packet):

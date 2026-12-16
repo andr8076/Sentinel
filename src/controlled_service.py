@@ -108,17 +108,24 @@ class ControlledService:
                 raise
             transition(db, proposal_id, "prepared", "dispatching")
             self._publish(db)
-            try:
+
+            def authorize_connection():
                 if self._check(raw, envelope, before) != auth:
                     raise RecoveryDenied("authority changed after witnessing")
                 self._enabled()
-                receipt = service_gateway.apply(OPERATIONS[proposal.action_type], expected=before)
+
+            try:
+                receipt = service_gateway.apply(OPERATIONS[proposal.action_type], expected=before,
+                                                authorize=authorize_connection)
             except (RecoveryDenied, service_gateway.ServiceDenied):
                 transition(db, proposal_id, "dispatching", "cancelled")
                 self._publish(db)
                 raise
-            transition(db, proposal_id, "dispatching", "confirmed", receipt.after)
-            self._publish(db)
+            try:
+                transition(db, proposal_id, "dispatching", "confirmed", receipt.after)
+                self._publish(db)
+            except (RecoveryDenied, sqlite3.Error, OSError) as exc:
+                raise service_gateway.ServiceUncertain("confirmation could not be witnessed") from exc
             return receipt
 
     def reconcile(self):

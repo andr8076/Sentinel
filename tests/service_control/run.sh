@@ -114,7 +114,7 @@ for attempt in {1..100}; do
   sleep 0.1
 done
 systemctl reset-failed "$guard.service" || true
-touch "$signal_dir/drained"
+touch /run/sentinel-phase4/drained
 wait "$review_pid"
 systemctl stop "$guard.socket" "$guard.service"
 # Deliberate local corruption after all effects. The independent database stays intact.

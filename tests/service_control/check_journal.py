@@ -7,15 +7,13 @@ import subprocess
 import socket
 import time
 
-
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from terminal_support import sign_on_terminal
 from sentinel.jsonutil import canonical_json, loads_strict
-from service_guard import ENDPOINT, HEADER, STOP
-from service_gateway import observe
-from service_witness import peer
+from service_guard import ENDPOINT, STOP, execute_packet, request
+from service_gateway import observe, ServiceUncertain
 
 fixtures = Path(__file__).parent / "fixtures"
 restart = (fixtures / "proposals/01_restart_demo_app.json").read_bytes()
@@ -49,19 +47,6 @@ def sign(name, incident=None):
     assert (b"Outcome unknown" in transcript) == (incident is not None)
     print("Terminal signed", mode, name, flush=True)
     return envelope
-
-
-def request(packet):
-    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as connection:
-        connection.settimeout(20)
-        connection.connect(ENDPOINT)
-        assert peer(connection)[:2] == (1, 0)
-        connection.sendall(packet)
-        return connection.recv(4096)
-
-
-def execute(raw, envelope):
-    return HEADER.pack(b"E", len(raw)) + raw + envelope
 
 
 def wait_for(predicate):
@@ -105,15 +90,15 @@ with tempfile.TemporaryDirectory() as directory:
         raise AssertionError("private operator key accessible")
     ready = Path(sys.argv[1])
     reload_envelope = channel.recv(4096)
-    packet = execute(reload, reload_envelope)
+    packet = execute_packet(reload, reload_envelope)
     before = observe()
     assert STOP.exists()
     assert request(packet) == b"blocked"
     assert observe() == before
     ready.touch()
     wait_for(lambda: not STOP.exists())
-    for invalid in (b"restart", execute(reload, b"{}"), execute(restart, reload_envelope),
-                    execute(reload + b" ", reload_envelope), b"R" + reload_envelope):
+    for invalid in (b"restart", execute_packet(reload, b"{}"), execute_packet(restart, reload_envelope),
+                    execute_packet(reload + b" ", reload_envelope), b"R" + reload_envelope):
         assert request(invalid) == b"blocked"
     assert observe() == before
     print("Administrator stop, unsigned, altered and wrong-purpose requests blocked.", flush=True)
@@ -138,13 +123,15 @@ with tempfile.TemporaryDirectory() as directory:
 
     channel.sendall(b"next")
     restart_envelope = channel.recv(4096)
-    restart_packet = execute(restart, restart_envelope)
+    restart_packet = execute_packet(restart, restart_envelope)
     # The administrator kills the guard after systemd changes the invocation.
     try:
-        assert request(restart_packet) == b""
-    except ConnectionResetError:
+        request(restart_packet)
+    except ServiceUncertain:
         pass
-    wait_for(lambda: (ready.parent / "drained").exists())
+    else:
+        raise AssertionError("guard response survived interruption")
+    wait_for(lambda: (STOP.parent / "drained").exists())
     observed = observe()
     assert observed.invocation_id != after.invocation_id and observed.reload_count == 0
     assert request(restart_packet) == b"blocked"

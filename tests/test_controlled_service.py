@@ -2,7 +2,7 @@
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import sentinel_test_support as support
 from cryptography.hazmat.primitives import serialization
@@ -62,7 +62,7 @@ class ControlledServiceTests(unittest.TestCase):
               patch("service_gateway.apply", return_value=RECEIPT) as dispatch):
             self.assertEqual(self.executor.execute(RAW, envelope), RECEIPT)
             self.assertRaises(RecoveryDenied, self.fresh().execute, RAW, envelope)
-        dispatch.assert_called_once_with(Operation.RESTART, expected=OLD)
+        dispatch.assert_called_once_with(Operation.RESTART, expected=OLD, authorize=ANY)
         row, = self.journal.history()
         self.assertEqual(row["approval"], envelope)
         self.assertEqual(row["proposal"], RAW)
@@ -301,3 +301,33 @@ class ControlledServiceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.audit, isolation_level=None)) as db:
             db.execute("DELETE FROM events WHERE seq = 2")
         self.assertRaises(RecoveryDenied, self.fresh().history)
+
+    def test_expiry_during_last_observation_cancels_before_socket_connect(self):
+        def observe():
+            if calls[0]:
+                self.clock.advance_ns(10)
+            calls[0] += 1
+            return OLD
+
+        calls = [0]
+        with (patch("service_gateway.observe", side_effect=observe),
+              patch("service_gateway._check_identity"),
+              patch("service_gateway._request") as connect):
+            self.assertRaises(RecoveryDenied, self.executor.execute, RAW, self.envelope())
+        connect.assert_not_called()
+        self.assertEqual(self.fresh().history()[0]["state"], "cancelled")
+
+    def test_lost_confirmation_is_uncertain_after_dispatch(self):
+        publish = self.executor._publish
+
+        def fail_confirmation(db):
+            if db.execute("SELECT state FROM operations").fetchone()[0] == "confirmed":
+                raise RecoveryDenied("offline")
+            publish(db)
+
+        with (patch("service_gateway.observe", return_value=OLD),
+              patch("service_gateway.apply", return_value=RECEIPT) as dispatch,
+              patch.object(self.executor, "_publish", side_effect=fail_confirmation)):
+            self.assertRaises(ServiceUncertain, self.executor.execute, RAW, self.envelope())
+        dispatch.assert_called_once()
+        self.assertRaises(RecoveryDenied, self.fresh().reconcile)
