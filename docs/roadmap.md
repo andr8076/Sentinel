@@ -109,7 +109,7 @@ twice.
 
 ## Stage 4 — Controlled execution
 
-**First slice, fixture only.** `src/controlled_restore.py` accepts the approved
+**Fixture validation in progress.** `src/controlled_restore.py` accepts the approved
 `config.restore` for `demo-app` and the fixed baseline. The Stage 3 lock spans
 intake through verified closure. If interrupted, call recovery before retrying.
 The signed path checks an Ed25519 approval before recording BEGIN and again at
@@ -117,7 +117,17 @@ the write boundary. The anchored journal retains the signed envelope after
 COMMIT or ABORT. The [approval contract](durability.md#signed-restore-approvals)
 describes the key and clock inputs. The operator can review and sign the
 restore from a controlling terminal with an encrypted Ed25519 key.
-Restricted service operations and least-privilege deployment remain open.
+The [service gateway trial](https://github.com/andr8076/Sentinel/actions/runs/49726537698)
+verified restart and reload through two permissioned systemd sockets.
+Each socket runs the same command on the same disposable unit on every
+connection. The executor account has no direct systemd management grant.
+The client verifies the invocation and reload result and reports ambiguity
+without retrying.
+
+Service actions still need signed approvals, durable intent and startup
+reconciliation before they can join the executor. The fixture sockets are
+installed only by the disposable runner test. Live privilege separation
+and production key and clock management remain open.
 
 **Purpose.** Exactly one executor, capable of a minimal set of typed actions,
 with every effect journalled.
