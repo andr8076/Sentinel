@@ -112,9 +112,11 @@ twice.
 **First slice, fixture only.** `src/controlled_restore.py` accepts the approved
 `config.restore` for `demo-app` and the fixed baseline. The Stage 3 lock spans
 intake through verified closure. If interrupted, call recovery before retrying.
-The simulated approval source, manual clock, test witness and in-memory audit
-are for testing only. Durable actor attribution, authenticated human approval,
-live service operations and least-privilege deployment remain open.
+The signed path checks an Ed25519 approval before recording BEGIN and again at
+the write boundary. The anchored journal retains the signed envelope after
+COMMIT or ABORT. The [approval contract](durability.md#signed-restore-approvals)
+describes the key and clock inputs. The operator approval interface,
+restricted service operations and least-privilege deployment remain open.
 
 **Purpose.** Exactly one executor, capable of a minimal set of typed actions,
 with every effect journalled.

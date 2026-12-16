@@ -2,7 +2,7 @@ name: Stage 3 recovery
 on:
   workflow_dispatch:
   push:
-    branches: [stage3-recovery-powercut, stage4-controlled-restore]
+    branches: [stage3-recovery-powercut, stage4-controlled-restore, stage4-signed-approvals]
 permissions:
   contents: read
 jobs:

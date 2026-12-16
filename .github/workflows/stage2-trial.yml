@@ -2,7 +2,7 @@ name: Sentinel Stage 2 containment
 on:
   workflow_dispatch:
   push:
-    branches: [stage2-hosted-trial-c1a1d8b, stage3-recovery-powercut, stage4-controlled-restore]
+    branches: [stage2-hosted-trial-c1a1d8b, stage3-recovery-powercut, stage4-controlled-restore, stage4-signed-approvals]
 permissions:
   contents: read
 jobs:
@@ -19,7 +19,7 @@ jobs:
           uname -r
           sudo cat /sys/kernel/security/lsm
           sudo apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=15 update -qq
-          sudo apt-get install -y --no-install-recommends apparmor apparmor-utils auditd bubblewrap meson ninja-build libcap-dev libselinux1-dev libpython3.12
+          sudo apt-get install -y --no-install-recommends apparmor apparmor-utils auditd bubblewrap meson ninja-build libcap-dev libselinux1-dev libpython3.12 python3-cryptography
           sudo systemctl start auditd
           git init -q "$RUNNER_TEMP/bwrap"
           git -C "$RUNNER_TEMP/bwrap" fetch --depth 1 https://github.com/containers/bubblewrap.git 719a4fd474d44b26906bcf2b1b0fb6eddd8d56d0

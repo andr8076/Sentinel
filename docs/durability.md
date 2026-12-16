@@ -235,3 +235,32 @@ An external counter rejects repeat application. Cuts around rename may
 leave either adjacent generation visible. An uncommitted effect must be
 undone. A durable COMMIT must survive. VM power cuts do not model physical
 controller caches, disk failure, or loss of the external witness.
+
+## Signed restore approvals
+
+`src/signed_restore.py` adds an authenticated entry point to the fixed
+`demo-app` restore. The fixture harness provisions a unique 32-byte instance
+ID as lowercase hex, a map from operator ID to raw Ed25519 public key, and a
+trusted clock. The operator's private key stays with the signing client.
+The approved operator must match the name in the broker's trusted approval.
+
+The envelope is canonical ASCII JSON. Its `claims` object holds
+`audience`, `actor`, `expires_ns`, `trusted_digest`, `transaction`,
+`proposal_digest`, `before` and `after`. The two target digests bind the
+configuration bytes, inventory, ownership and mode to the approval. Sign
+the canonical claims prefixed with the bytes in `signed_restore.DOMAIN`.
+The outer `signature` field uses lowercase hex. Python's cryptography
+package provides Ed25519 verification.
+
+The engine rechecks signature validity, expiry and current broker approval
+before replacing the fixture and before closing it. Signed BEGIN retains
+the envelope through closure, with the terminal record carrying the outcome.
+`recovery_store.history` takes the independently retained terminal anchor.
+Use `ApprovalKeys.verify_record` on its signed BEGIN to verify attribution
+with the historical public key. Older journal entries replay in their
+original representation. The earlier unsigned fixture entry point remains
+available for existing simulations.
+
+The signed path currently uses the fixture broker and test witness. An
+operator-facing signer, production time and independent witness services,
+key lifecycle management, and service privileges are separate work.

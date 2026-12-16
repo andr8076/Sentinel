@@ -11,6 +11,7 @@ from .jsonutil import canonical_json
 
 MAX_RECORDS = 4096
 MAX_CONFIG_BYTES = 65536
+MAX_APPROVAL_EVIDENCE = 1536
 GENESIS = sha256(b"sentinel/config.restore/demo-app/v1").hexdigest()
 
 
@@ -25,6 +26,12 @@ class Record:
     approval: str
     before: str
     after: str
+
+
+@dataclass(frozen=True)
+class AttributedBegin(Record):
+    """BEGIN with the signed approval envelope as canonical ASCII JSON."""
+    evidence: str
 
 
 @dataclass(frozen=True)
@@ -55,7 +62,12 @@ def replay(records: tuple[Record, ...], anchor: tuple[int, str]) -> State:
     current = None
     rolling_back = False
     for row in records:
-        if (type(row) is not Record or type(row.phase) is not str
+        if type(row) is AttributedBegin and (
+            row.phase != "BEGIN" or type(row.evidence) is not str
+            or not row.evidence.isascii() or not 1 <= len(row.evidence) <= MAX_APPROVAL_EVIDENCE
+        ):
+            raise RecoveryDenied("invalid approval evidence")
+        if (type(row) not in (Record, AttributedBegin) or type(row.phase) is not str
                 or row.phase not in ("BEGIN", "ROLLBACK", "COMMIT", "ABORT")
                 or not all(map(_digest, (row.tx, row.approval, row.before, row.after)))
                 or row.before == row.after):
@@ -131,7 +143,7 @@ def capture(tx: str, approval: str, original: bytes, desired: bytes) -> Recovery
 def verify_point(state: State, point: RecoveryPoint) -> None:
     """Bind the untrusted snapshot to a BEGIN from independently anchored replay."""
     if (state.pending is None or type(point) is not RecoveryPoint
-            or type(point.begin) is not Record or point.begin != state.pending
+            or type(point.begin) not in (Record, AttributedBegin) or point.begin != state.pending
             or _config_digest(point.original) != state.pending.before):
         raise RecoveryDenied("missing, stale or corrupt recovery point")
 

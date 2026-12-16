@@ -10,7 +10,7 @@ import stat
 
 from sentinel.jsonutil import canonical_json
 from sentinel.recovery import (
-    GENESIS, MAX_RECORDS, Record, RecoveryDenied, RecoveryPoint, State,
+    AttributedBegin, GENESIS, MAX_RECORDS, Record, RecoveryDenied, RecoveryPoint, State,
     replay, verify_point,
 )
 
@@ -76,7 +76,10 @@ def _read(fd, expected):
         doc = json.loads(data.decode("utf-8"))
         if type(doc["records"]) is not list or len(doc["records"]) > MAX_RECORDS:
             raise RecoveryDenied("invalid record list")
-        rows = tuple(Record(**item) for item in doc["records"])
+        if any(type(item) is not dict for item in doc["records"]):
+            raise RecoveryDenied("invalid record")
+        rows = tuple((AttributedBegin if "evidence" in item else Record)(**item)
+                     for item in doc["records"])
         anchor = (doc["count"], doc["head"])
         state = replay(rows, anchor)
         if expected is not None and (type(expected) is not tuple or len(expected) != 2
@@ -114,9 +117,17 @@ def recover(directory, expected=None):
         return result
 
 
+def history(directory, expected):
+    """Read durable attribution against an independently supplied anchor."""
+    if expected is None:
+        raise RecoveryDenied("audit anchor required")
+    with _locked(directory) as fd:
+        return _read(fd, expected)[0]
+
+
 def append(directory, expected, record, point=None):
     """Compare and append one transition. Reopen after any I/O failure."""
-    if expected is None or type(record) is not Record:
+    if expected is None or type(record) not in (Record, AttributedBegin):
         raise RecoveryDenied("record and previous anchor required")
     with _locked(directory) as fd:
         rows, previous = _read(fd, expected)
@@ -132,5 +143,11 @@ def append(directory, expected, record, point=None):
             point = previous.point if state.pending else None
         if state.pending:
             verify_point(state, point)
-        _publish(fd, _encode(rows, anchor, point))
+        encoded = _encode(rows, anchor, point)
+        # ROLLBACK and ABORT are fixed-size rows. Reserve space before BEGIN
+        # can become durable, even when approval evidence fills the journal.
+        reserve = {"BEGIN": 1024, "ROLLBACK": 512}.get(record.phase, 0)
+        if len(encoded) + reserve > _LIMIT:
+            raise RecoveryDenied("reserve space for terminal records")
+        _publish(fd, encoded)
         return _read(fd, anchor)[1]

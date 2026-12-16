@@ -47,6 +47,9 @@ class ControlledRestore:
         return auth, approval.approved_by
 
     def execute(self, raw):
+        return self._execute(raw)
+
+    def _execute(self, raw, verify_signed=None):
         if type(raw) is not bytes:
             raise RecoveryDenied("immutable proposal required")
         engine = self._engine
@@ -56,17 +59,30 @@ class ControlledRestore:
             expected = image(engine.directory, BASELINE)
             digest = sha256(BASELINE).hexdigest()
 
+            attested_begin = None
+
+            def attest(begin):
+                nonlocal attested_begin
+                evidence = None
+                if verify_signed is not None:
+                    evidence = verify_signed(begin, auth, actor, self._broker.last_clock_ns)
+                attested_begin = begin
+                self._broker.audit.append(
+                    "RESTORE_INTENT", simulation=True, transaction=tx, approved_by=actor,
+                    proposal_digest=auth.proposal_digest, trusted_digest=auth.trusted_digest,
+                    snapshot_digest=digest,
+                )
+                return evidence
+
             def recheck():
                 if self._authorize(raw) != (auth, actor):
                     raise RecoveryDenied("authority changed")
+                if verify_signed is not None:
+                    verify_signed(attested_begin, auth, actor, self._broker.last_clock_ns)
 
-            self._broker.audit.append(
-                "RESTORE_INTENT", simulation=True, transaction=tx, approved_by=actor,
-                proposal_digest=auth.proposal_digest, trusted_digest=auth.trusted_digest,
-                snapshot_digest=digest,
-            )
             opened = engine._begin_locked(current, tx, auth.proposal_digest, BASELINE,
-                                          guard=recheck)
+                                          guard=recheck,
+                                          attest=attest)
             try:
                 recheck()
                 engine._check(expected)

@@ -4,6 +4,7 @@ The caller supplies a trusted, pre-provisioned tree, an independent witness,
 and a verified inventory. No path, command or service comes from a proposal.
 """
 from contextlib import contextmanager
+from dataclasses import replace
 import fcntl
 from hashlib import sha256
 import os
@@ -15,7 +16,7 @@ import subprocess
 import recovery_store as store
 from sentinel.jsonutil import canonical_json
 from sentinel.recovery import (
-    MAX_RECORDS, RecoveryDenied, capture, reconcile, request_rollback, simulate_rollback,
+    AttributedBegin, MAX_RECORDS, RecoveryDenied, capture, reconcile, request_rollback, simulate_rollback,
 )
 
 CONFIG = "demo.conf"
@@ -150,7 +151,7 @@ class Recovery:
         with self._session() as current:
             return self._begin_locked(current, tx, approval, desired, snapshot)
 
-    def _begin_locked(self, current, tx, approval, desired, snapshot=None, guard=None):
+    def _begin_locked(self, current, tx, approval, desired, snapshot=None, guard=None, attest=None):
         if current.state.pending:
             raise RecoveryDenied("startup recovery required")
         if current.state.record_count + 3 > MAX_RECORDS:
@@ -160,6 +161,10 @@ class Recovery:
         old = image(self.directory)
         new = image(self.directory, desired)
         point = capture(tx, approval, old, new)
+        if attest is not None:
+            evidence = attest(point.begin)
+            if evidence is not None:
+                point = replace(point, begin=AttributedBegin(**vars(point.begin), evidence=evidence))
         if snapshot is not None and image(snapshot()) != old:
             raise RecoveryDenied("snapshot verification failed")
         self._check(old)
