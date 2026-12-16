@@ -20,10 +20,14 @@ OPERATIONS = {
 
 def service_binding(auth, before):
     """Fields the operator signs in addition to the instance, identity and expiry."""
+    return proposal_binding(auth.proposal, before)
+
+
+def proposal_binding(proposal, before):
     return {
-        "proposal_id": auth.proposal.proposal_id,
-        "proposal_digest": auth.proposal_digest,
-        "action": auth.proposal.action_type,
+        "proposal_id": proposal.proposal_id,
+        "proposal_digest": proposal.digest,
+        "action": proposal.action_type,
         "unit": service_gateway.UNIT,
         "before": asdict(before),
     }

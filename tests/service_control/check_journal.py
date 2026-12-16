@@ -4,14 +4,15 @@ import os
 from pathlib import Path
 import tempfile
 import sys
+import subprocess
 import time
 from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from controlled_restore import authorize_operator
-from controlled_service import ControlledService, DOMAIN, REVIEW_DOMAIN, service_binding
+from terminal_support import sign_on_terminal
+from controlled_service import ControlledService
 from sentinel.clock import ManualClock
 from sentinel.jsonutil import canonical_json, loads_strict
 from sentinel.recovery import RecoveryDenied
@@ -33,27 +34,50 @@ audience = "a" * 64
 keys = ApprovalKeys(audience, {"synthetic-admin": public})
 
 
-def sign(executor, raw):
-    auth, actor = authorize_operator(executor.broker, raw)
-    claims = {
-        **service_binding(auth, service_gateway.observe()), "actor": actor,
-        "audience": audience, "trusted_digest": auth.trusted_digest, "expires_ns": 100,
-    }
-    signature = signer.sign(DOMAIN + canonical_json(claims)).hex()
-    return canonical_json({"claims": claims, "signature": signature})
+def sign(name, incident=None):
+    mode = "authorize" if incident is None else "acknowledge-unknown"
+    args = [sys.executable, "-s", "-B", str(fixtures.parent / "approve_service.py"),
+            mode, "--proposal", str(fixtures / "proposals" / name),
+            "--trusted-root", str(root), "--instance-id", audience, "--expires-ns", "100"]
+    purpose = b"service action"
+    if incident is not None:
+        (root / "incident").write_bytes(canonical_json(incident))
+        (root / "original").write_bytes(restart_envelope)
+        (root / "public").write_bytes(public)
+        args.extend(["--incident", str(root / "incident"), "--approval", str(root / "original"),
+                     "--public-key", str(root / "public")])
+        purpose = b"acknowledgement"
+    preview = subprocess.check_output(args)
+    challenge = preview.split()[-1]
+    assert len(challenge) == 64
+    code, envelope, transcript = sign_on_terminal(
+        root / (mode + name), args + ["--key", str(root / "operator.pem")], dict(os.environ),
+        b"to sign this " + purpose + b": ", challenge, password)
+    assert code == 0 and password not in transcript
+    assert (b"Outcome unknown" in transcript) == (incident is not None)
+    print("Terminal signed", mode, name, flush=True)
+    return envelope
 
 
 with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    (root / "state.json").write_bytes(canonical_json(state))
+    (root / "policy.json").write_bytes((fixtures / "policy.json").read_bytes())
+    password = b"disposable test key"
+    with (root / "operator.pem").open("wb") as pem:
+        os.fchmod(pem.fileno(), 0o600)
+        pem.write(signer.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                       serialization.BestAvailableEncryption(password)))
     journal = ServiceJournal(directory)
     journal.initialize()
     executor = ControlledService(journal, source, keys=keys, clock=ManualClock())
-    reload_envelope = sign(executor, reload)
+    reload_envelope = sign("02_reload_demo_app_unapproved.json")
     receipt = executor.execute(reload, reload_envelope)
     assert receipt.after.reload_count == receipt.before.reload_count + 1
     assert journal.history()[0]["approval"] == reload_envelope
     assert journal.history()[0]["state"] == "confirmed"
 
-    restart_envelope = sign(executor, restart)
+    restart_envelope = sign("01_restart_demo_app.json")
     dispatch = service_gateway.apply
 
     def exit_after_effect(*args, **kwargs):
@@ -99,10 +123,7 @@ with tempfile.TemporaryDirectory() as directory:
             time.sleep(0.25)
     else:
         raise RuntimeError("fixture did not drain")
-    claims = {**binding, "actor": actor, "trusted_digest": trusted,
-              "audience": audience, "expires_ns": 200}
-    signature = signer.sign(REVIEW_DOMAIN + canonical_json(claims)).hex()
-    review = canonical_json({"claims": claims, "signature": signature})
+    review = sign("01_restart_demo_app.json", binding)
     assert fresh.resolve(review) == "reviewed_unknown"
     assert fresh.reconcile() is None
     assert journal.history()[-1]["resolution"] == review

@@ -16,8 +16,8 @@ fi
 
 useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$account"
 install -d -o root -g root -m 0755 /opt/sentinel-phase4 /run/sentinel-phase4
-install -m 0644 tests/service_control/{fixture.py,check.py,check_journal.py} \
-  src/{service_gateway,service_journal,controlled_service,controlled_restore,signed_restore,recovery_engine,recovery_store}.py /opt/sentinel-phase4/
+install -m 0644 tests/terminal_support.py tests/service_control/{fixture.py,check.py,check_journal.py} \
+  src/{approve_service,operator_terminal,service_gateway,service_journal,controlled_service,controlled_restore,signed_restore,recovery_engine,recovery_store}.py /opt/sentinel-phase4/
 install -d -m 0755 /opt/sentinel-phase4/{sentinel,fixtures,fixtures/proposals}
 install -m 0644 src/sentinel/*.py /opt/sentinel-phase4/sentinel/
 install -m 0644 fixtures/{state,policy}.json /opt/sentinel-phase4/fixtures/
