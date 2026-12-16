@@ -243,3 +243,52 @@ class ControlledServiceTests(unittest.TestCase):
             signed = self.review()
             self.assertCountEqual(pool.map(attempt, [signed, signed]), ["denied", "reviewed_unknown"])
         self.assertEqual(self.journal.history()[0]["resolution"], signed)
+
+    def test_witness_detects_mutation_of_prior_evidence(self):
+        self.hold()
+        with self.journal.locked() as db:
+            db.execute("UPDATE operations SET approval = ?", (b"{}",))
+        for check in (self.fresh().reconcile, self.fresh().review_binding, self.fresh().history):
+            self.assertRaises(RecoveryDenied, check)
+        with patch("service_gateway.observe") as observe:
+            self.assertRaises(RecoveryDenied, self.fresh().execute, RAW, self.envelope())
+        observe.assert_not_called()
+
+    def test_witness_loss_cannot_bootstrap_from_executor_history(self):
+        self.hold()
+        self.audit.unlink()
+        self.assertRaises(RecoveryDenied, self.fresh().reconcile)
+        self.assertFalse(self.audit.exists())
+        provision(self.audit)
+        self.assertRaises(RecoveryDenied, self.fresh().reconcile)
+
+    def test_unwitnessed_local_commit_blocks_dispatch_and_recovery(self):
+        exchange = self.executor.witness.exchange
+
+        def unavailable(packet):
+            if packet.startswith(b"+"):
+                raise RecoveryDenied("witness offline")
+            exchange(packet)
+
+        with (patch.object(self.executor.witness, "exchange", side_effect=unavailable),
+              patch("service_gateway.observe", return_value=OLD),
+              patch("service_gateway.apply") as dispatch):
+            self.assertRaises(RecoveryDenied, self.executor.execute, RAW, self.envelope())
+            self.assertRaises(RecoveryDenied, self.fresh().reconcile)
+        dispatch.assert_not_called()
+        self.assertEqual(self.journal.history()[0]["state"], "prepared")
+
+    def test_witness_rejects_repeated_and_skipped_transitions(self):
+        from service_witness import EVENT, projection
+
+        self.hold()
+        with self.journal.locked() as db:
+            head, last = projection(db)
+        ledger = Ledger(self.audit)
+        ledger.exchange(b"?" + head)
+        self.assertRaises(RecoveryDenied, ledger.exchange, b"+" + last)
+        parts = list(EVENT.unpack(last))
+        for state in (0, 1, 2, 3, 5):
+            parts[4] = state
+            self.assertRaises(RecoveryDenied, ledger.exchange, b"+" + EVENT.pack(*parts))
+        ledger.exchange(b"?" + head)

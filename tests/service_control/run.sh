@@ -16,7 +16,7 @@ fi
 
 useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$account"
 install -d -o root -g root -m 0755 /opt/sentinel-phase4 /run/sentinel-phase4
-install -m 0644 tests/terminal_support.py tests/service_control/{fixture.py,check.py,check_journal.py} \
+install -m 0644 tests/terminal_support.py tests/service_control/{fixture.py,launch_roles.py,check.py,check_journal.py} \
   src/{service_witness,approve_service,operator_terminal,service_gateway,service_journal,controlled_service,controlled_restore,signed_restore,recovery_engine,recovery_store}.py /opt/sentinel-phase4/
 install -d -m 0755 /opt/sentinel-phase4/{sentinel,fixtures,fixtures/proposals}
 install -m 0644 src/sentinel/*.py /opt/sentinel-phase4/sentinel/
@@ -68,9 +68,10 @@ done
 [[ $(systemctl show -p InvocationID --value "$control") == "$control_id" ]]
 
 runuser -u "$account" -- /usr/bin/python3 -s -B /opt/sentinel-phase4/check.py
+useradd --system --user-group --no-create-home --shell /usr/sbin/nologin sentinel-phase4-operator
 signal_dir=$(mktemp -d)
 chown "$account" "$signal_dir"
-runuser -u "$account" -- /usr/bin/python3 -s -B /opt/sentinel-phase4/check_journal.py "$signal_dir/ready" &
+/usr/bin/python3 -I -B /opt/sentinel-phase4/launch_roles.py "$signal_dir/ready" &
 review_pid=$!
 for attempt in {1..300}; do
   [[ -e "$signal_dir/ready" ]] && break
@@ -78,6 +79,7 @@ for attempt in {1..300}; do
   sleep 0.1
 done
 [[ -e "$signal_dir/ready" ]]
+systemctl restart "$audit.service"
 systemctl stop sentinel-phase4-restart.socket sentinel-phase4-reload.socket
 wait "$review_pid"
 systemctl stop "$audit.socket" "$audit.service"

@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import sys
 import subprocess
+import socket
 import time
 from unittest.mock import patch
 
@@ -28,10 +29,9 @@ state = loads_strict((fixtures / "state.json").read_bytes())
 reload_approval = dict(state["approvals"][0], proposal_digest=sha256(reload).hexdigest())
 state["approvals"].append(reload_approval)
 source = StaticTrustedSource(build_trusted_state(state, (fixtures / "policy.json").read_bytes()))
-signer = Ed25519PrivateKey.generate()
-public = signer.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+channel = socket.socket(fileno=int(sys.argv[3]))
+channel.settimeout(40)
 audience = "a" * 64
-keys = ApprovalKeys(audience, {"synthetic-admin": public})
 
 
 def sign(name, incident=None):
@@ -61,17 +61,42 @@ def sign(name, incident=None):
 
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
-    (root / "state.json").write_bytes(canonical_json(state))
-    (root / "policy.json").write_bytes((fixtures / "policy.json").read_bytes())
-    password = b"disposable test key"
-    with (root / "operator.pem").open("wb") as pem:
-        os.fchmod(pem.fileno(), 0o600)
-        pem.write(signer.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                       serialization.BestAvailableEncryption(password)))
+    if sys.argv[2] == "operator":
+        signer = Ed25519PrivateKey.generate()
+        public = signer.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        channel.sendall(public)
+        assert not os.access("/run/sentinel-phase4/restart.sock", os.W_OK)
+        assert not os.access("/run/sentinel-phase4/reload.sock", os.W_OK)
+        assert not os.access("/run/sentinel-phase4/audit.sock", os.W_OK)
+        (root / "state.json").write_bytes(canonical_json(state))
+        (root / "policy.json").write_bytes((fixtures / "policy.json").read_bytes())
+        password = b"disposable test key"
+        with (root / "operator.pem").open("wb") as pem:
+            os.fchmod(pem.fileno(), 0o600)
+            pem.write(signer.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                           serialization.BestAvailableEncryption(password)))
+        channel.sendall(os.fsencode(root / "operator.pem"))
+        channel.sendall(sign("02_reload_demo_app_unapproved.json"))
+        assert channel.recv(8) == b"next"
+        restart_envelope = sign("01_restart_demo_app.json")
+        channel.sendall(restart_envelope)
+        incident = loads_strict(channel.recv(4096))
+        channel.sendall(sign("01_restart_demo_app.json", incident))
+        raise SystemExit(0)
+
+    assert sys.argv[2] == "exec"
+    public = channel.recv(33)
+    keys = ApprovalKeys(audience, {"synthetic-admin": public})
+    try:
+        Path(os.fsdecode(channel.recv(4096))).read_bytes()
+    except PermissionError:
+        print("Executor cannot read the operator signing key.")
+    else:
+        raise AssertionError("private operator key accessible")
     journal = ServiceJournal(directory)
     journal.initialize()
     executor = ControlledService(journal, source, keys=keys, clock=ManualClock())
-    reload_envelope = sign("02_reload_demo_app_unapproved.json")
+    reload_envelope = channel.recv(4096)
     before = service_gateway.observe()
     stop = root / "DISABLED"
     stop.touch()
@@ -107,7 +132,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert executor.history()[0]["approval"] == reload_envelope
     assert executor.history()[0]["state"] == "confirmed"
 
-    restart_envelope = sign("01_restart_demo_app.json")
+    channel.sendall(b"next")
+    restart_envelope = channel.recv(4096)
     dispatch = service_gateway.apply
 
     def exit_after_effect(*args, **kwargs):
@@ -153,7 +179,8 @@ with tempfile.TemporaryDirectory() as directory:
             time.sleep(0.25)
     else:
         raise RuntimeError("fixture did not drain")
-    review = sign("01_restart_demo_app.json", binding)
+    channel.sendall(canonical_json(binding))
+    review = channel.recv(4096)
     assert fresh.resolve(review) == "reviewed_unknown"
     assert fresh.reconcile() is None
     assert executor.history()[-1]["resolution"] == review
