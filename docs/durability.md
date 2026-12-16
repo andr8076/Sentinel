@@ -262,5 +262,30 @@ original representation. The earlier unsigned fixture entry point remains
 available for existing simulations.
 
 The signed path currently uses the fixture broker and test witness. An
-operator-facing signer, production time and independent witness services,
+operator review and signing command is available below. Production time and independent witness services,
 key lifecycle management, and service privileges are separate work.
+
+### Operator review and signing
+
+Run the command from the repository with `PYTHONPATH=src`. Use the same
+trusted fixture snapshot, recovery root and instance ID that the executor
+uses. Supply an expiry in nanoseconds on the executor's clock. The signer
+checks that the expiry fits the trusted approval. The executor checks the
+current time before applying the restore.
+
+```bash
+PYTHONPATH=src python3 -m approve_restore \
+  --proposal fixtures/proposals/07_restore_config_baseline.json \
+  --trusted-root fixtures \
+  --recovery-root "$SENTINEL_FIXTURE_ROOT" \
+  --instance-id "$SENTINEL_FIXTURE_INSTANCE" \
+  --expires-ns "$SENTINEL_APPROVAL_EXPIRY"
+```
+
+The review shows the exact old and new bytes, file metadata, package
+inventory as hex, proposal reason, and signed claims. Add
+`--key /path/to/operator.pem` to sign. Use an encrypted Ed25519 PEM file
+with mode 0600 or 0400. Register its public key for the operator named in
+the trusted approval. Signing requires typing the full review fingerprint
+and entering the key passphrase on the terminal. Redirect stdout to a
+private file to save the canonical envelope for the signed executor.
