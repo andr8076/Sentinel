@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from controlled_restore import BASELINE
+from approve_restore import prepare_review
 from recovery_engine import CONFIG, PACKAGES, Recovery, RecoveryDenied, image
 import recovery_store as store
 from sentinel.clock import ManualClock
@@ -113,3 +114,50 @@ class SignedRestoreTests(unittest.TestCase):
         self.assertNotEqual(modified, original)
         path.write_bytes(modified)
         self.assertRaises(RecoveryDenied, store.history, self.journal, receipt.anchor)
+
+    def prepare_reversal(self):
+        proposal = support.proposal_document("config.restore", "demo-app", {"snapshot": "last-known-good"})
+        undo = canonical_json(proposal)
+        state = support.state_document()
+        state["approvals"].append(support.approval_for(undo))
+        self.source.set(support.make_state(approvals=state["approvals"]))
+        (self.root / "state.json").write_bytes(canonical_json(state))
+        (self.root / "policy.json").write_bytes(support.policy_bytes())
+        original = image(self.target)
+        first = self.executor.execute(RAW, self.envelope())
+        review = prepare_review(undo, self.root, self.root, AUDIENCE, 100)
+        signature = self.key.sign(DOMAIN + review.claims)
+        envelope = canonical_json({"claims": loads_strict(review.claims), "signature": signature.hex()})
+        return original, first, undo, envelope
+
+    def test_signed_reversal_after_commit_restores_exact_image(self):
+        (self.target / CONFIG).chmod(0o640)
+        original, first, undo, signed = self.prepare_reversal()
+        fresh = SignedControlledRestore(Recovery(self.root, self.witness), self.source,
+                                        keys=self.keys, clock=self.clock)
+        self.assertRaises(RecoveryDenied, fresh.execute, undo, self.envelope())
+        second = fresh.execute(undo, signed)
+        self.assertEqual(image(self.target), original)
+        rows = store.history(self.journal, second.anchor)
+        self.assertEqual([r.phase for r in rows], ["BEGIN", "COMMIT", "BEGIN", "COMMIT"])
+        self.assertEqual(rows[0].before, rows[2].after)
+        self.assertNotEqual(first.transaction, second.transaction)
+        self.assertEqual(self.keys.verify_record(rows[2])[0], ACTOR)
+        self.assertRaises(RecoveryDenied, fresh.execute, undo, signed)
+
+    def test_reversal_rejects_modified_backup(self):
+        original, first, undo, signed = self.prepare_reversal()
+        (self.journal / ("before-" + sha256(original).hexdigest())).write_bytes(b"modified")
+        self.assertRaises(RecoveryDenied, self.executor.execute, undo, signed)
+        self.assertEqual((self.target / CONFIG).read_bytes(), BASELINE)
+        self.assertEqual(store.recover(self.journal).anchor, first.anchor)
+
+    def test_guard_key_requires_bounded_signed_issue_time(self):
+        keys = ApprovalKeys(AUDIENCE, {ACTOR: self.public}, require_issue=True)
+        executor = SignedControlledRestore(self.engine, self.source, keys=keys, clock=self.clock)
+        for envelope in (self.envelope(), self.envelope(issued_ns=1),
+                         self.envelope(issued_ns=True), self.envelope(issued_ns=10),
+                         self.envelope(issued_ns=1, expires_ns=700_000_000_001)):
+            self.assertRaises(RecoveryDenied, executor.execute, RAW, envelope)
+        self.clock.advance_ns(2)
+        executor.execute(RAW, self.envelope(issued_ns=1))

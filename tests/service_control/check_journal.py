@@ -82,6 +82,8 @@ with tempfile.TemporaryDirectory() as directory:
         channel.sendall(restart_envelope)
         incident = loads_strict(channel.recv(4096))
         channel.sendall(sign("01_restart_demo_app.json", incident))
+        assert channel.recv(8) == b"reverse"
+        channel.sendall(sign("reverse.json"))
         raise SystemExit(0)
 
     assert sys.argv[2] == "exec"
@@ -147,3 +149,20 @@ with tempfile.TemporaryDirectory() as directory:
     assert request(restart_packet) == b"blocked"
     assert observe() == observed
     print("Guard loss preserved the hold. Signed review closed it without a second restart.")
+
+    # A separate approval restores the pre-restart service state. Never
+    # treat the acknowledgement itself as permission to run another action.
+    (ready.parent / "reviewed").touch()
+    wait_for(lambda: (STOP.parent / "resumed").exists())
+    assert request(packet) == b"blocked"
+    channel.sendall(b"reverse")
+    compensation = (fixtures / "proposals/reverse.json").read_bytes()
+    signed = channel.recv(4096)
+    assert request(execute_packet(compensation, signed)) == b"confirmed"
+    restored = observe()
+    assert restored.invocation_id == observed.invocation_id
+    assert observed.reload_count == before.reload_count
+    assert restored.reload_count == after.reload_count
+    assert request(execute_packet(compensation, signed)) == b"blocked"
+    assert observe() == restored
+    print("Signed compensation restored the active fixture's pre-restart reload count.")

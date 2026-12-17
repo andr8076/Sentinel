@@ -2,7 +2,13 @@
 from dataclasses import dataclass
 from hashlib import sha256
 
-from recovery_engine import image
+from pathlib import Path
+import tempfile
+import os
+
+from recovery_engine import image, read_file
+import recovery_store as store
+from sentinel.recovery import AttributedBegin
 from sentinel.broker import Authorization, Denial, SimulatedRepairBroker
 from sentinel.policy import APPROVAL_REQUIRED
 from sentinel.recovery import RecoveryDenied
@@ -38,6 +44,39 @@ def authorize_operator(broker, raw):
     return auth, approval.approved_by
 
 
+def retain_original(directory, target, begin):
+    original = image(target)
+    if sha256(original).hexdigest() != begin.before:
+        raise RecoveryDenied("preimage changed")
+    path = directory / ("before-" + begin.before)
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as out:
+        out.write(original.split(b"\n", 1)[1])
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(out.name, path)
+    fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def previous_config(root, anchor):
+    root = Path(root)
+    rows = store.history(root / "journal", anchor)
+    if (len(rows) < 2 or rows[-1].phase != "COMMIT"
+            or type(rows[-2]) is not AttributedBegin):
+        raise RecoveryDenied("a signed committed restore must be the latest transaction")
+    row = rows[-2]
+    target = root / "target"
+    if sha256(image(target)).hexdigest() != row.after:
+        raise RecoveryDenied("post-restore state changed")
+    data, _ = read_file(root / "journal" / ("before-" + row.before))
+    if sha256(image(target, data)).hexdigest() != row.before:
+        raise RecoveryDenied("invalid retained preimage")
+    return data
+
+
 class ControlledRestore:
     """Trusted harness supplies a private demo tree, witness and simulated authority."""
 
@@ -49,7 +88,7 @@ class ControlledRestore:
         auth, actor = authorize_operator(self._broker, raw)
         proposal = auth.proposal
         if (proposal.action_type != "config.restore" or proposal.target != "demo-app"
-                or dict(proposal.params) != {"snapshot": "baseline"}):
+                or dict(proposal.params) not in ({"snapshot": "baseline"}, {"snapshot": "last-known-good"})):
             raise RecoveryDenied("outside the fixture executor allowlist")
         return auth, actor
 
@@ -63,8 +102,13 @@ class ControlledRestore:
         with engine._session() as current:
             auth, actor = self._authorize(raw)
             tx = sha256(auth.proposal.proposal_id.encode("ascii")).hexdigest()
-            expected = image(engine.directory, BASELINE)
-            digest = sha256(BASELINE).hexdigest()
+            desired = BASELINE
+            if auth.proposal.params["snapshot"] == "last-known-good":
+                if verify_signed is None:
+                    raise RecoveryDenied("signed reversal required")
+                desired = previous_config(engine.root, current.anchor)
+            expected = image(engine.directory, desired)
+            digest = sha256(desired).hexdigest()
 
             attested_begin = None
 
@@ -73,6 +117,7 @@ class ControlledRestore:
                 evidence = None
                 if verify_signed is not None:
                     evidence = verify_signed(begin, auth, actor, self._broker.last_clock_ns)
+                    retain_original(engine.journal, engine.directory, begin)
                 attested_begin = begin
                 self._broker.audit.append(
                     "RESTORE_INTENT", simulation=True, transaction=tx, approved_by=actor,
@@ -87,7 +132,7 @@ class ControlledRestore:
                 if verify_signed is not None:
                     verify_signed(attested_begin, auth, actor, self._broker.last_clock_ns)
 
-            opened = engine._begin_locked(current, tx, auth.proposal_digest, BASELINE,
+            opened = engine._begin_locked(current, tx, auth.proposal_digest, desired,
                                           guard=recheck,
                                           attest=attest)
             try:

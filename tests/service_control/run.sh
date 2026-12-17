@@ -119,7 +119,16 @@ for attempt in {1..100}; do
 done
 systemctl reset-failed "$guard.service" || true
 touch /run/sentinel-phase4/drained
+for attempt in {1..300}; do
+  [[ -e "$signal_dir/reviewed" ]] && break
+  kill -0 "$review_pid" || break
+  sleep 0.1
+done
+[[ -e "$signal_dir/reviewed" ]]
+systemctl start sentinel-phase4-restart.socket sentinel-phase4-reload.socket
+touch /run/sentinel-phase4/resumed
 wait "$review_pid"
+systemctl stop sentinel-phase4-restart.socket sentinel-phase4-reload.socket
 systemctl stop "$guard.socket" "$guard.service"
 runuser -u "$guard" -- /usr/bin/python3 -s -B /opt/sentinel-phase4/service_guard.py checkpoint
 # Deliberate local corruption after all effects. The independent database stays intact.
@@ -128,7 +137,7 @@ import sys
 sys.path.insert(0, "/opt/sentinel-phase4")
 from service_guard import load_guard, RecoveryDenied
 controller = load_guard()
-assert [r["state"] for r in controller.history()] == ["confirmed", "reviewed_unknown"]
+assert [r["state"] for r in controller.history()] == ["confirmed", "reviewed_unknown", "confirmed"]
 with controller.journal.locked() as db:
     db.execute("DELETE FROM operations WHERE resolution IS NOT NULL")
 try:
@@ -148,18 +157,18 @@ runuser -u "$guard" -- /usr/bin/python3 -s -B -c '
 import sys
 sys.path.insert(0, "/opt/sentinel-phase4")
 from service_guard import load_guard, ServiceJournal
-assert [r["state"] for r in ServiceJournal(sys.argv[1]).history()] == ["confirmed"]
+assert [r["state"] for r in ServiceJournal(sys.argv[1]).history()] == ["confirmed", "confirmed"]
 controller = load_guard()
 assert controller.reconcile() is None
-assert [r["state"] for r in controller.history()] == ["confirmed", "reviewed_unknown"]
+assert [r["state"] for r in controller.history()] == ["confirmed", "reviewed_unknown", "confirmed"]
 print("Exact checkpoint restored and conflicting journal retained without service dispatch.")
 ' "$archive"
 systemctl stop "$audit.socket" "$audit.service"
 runuser -u "$audit" -- /usr/bin/python3 -I -c '
 import sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as db:
-    assert db.execute("SELECT count(*) FROM events").fetchone() == (7,)
-print("Seven durable transitions retained under the independent witness account.")
+    assert db.execute("SELECT count(*) FROM events").fetchone() == (10,)
+print("Ten durable transitions retained under the independent witness account.")
 ' "/var/lib/$audit/events.db"
 [[ $(systemctl show -p InvocationID --value "$control") == "$control_id" ]]
 # Remove only the disposable guard, witness and gateway units installed above.
@@ -177,7 +186,7 @@ done
 systemctl is-active --quiet "$fixture"
 systemctl is-active --quiet "$control"
 systemctl reload "$fixture"
-[[ $(systemctl show -p StatusText --value "$fixture") == "phase4 reloads=1" ]]
+[[ $(systemctl show -p StatusText --value "$fixture") == "phase4 reloads=2" ]]
 echo "Both services survived gateway removal and the fixture reloaded independently."
 systemctl stop "$fixture" "$control"
 echo "Verified socket permissions and confirmed that neither operation reached the control unit."

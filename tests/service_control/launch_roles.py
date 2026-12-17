@@ -25,6 +25,12 @@ trust = Path("/opt/sentinel-phase4/fixtures")
 state = json.loads((trust / "state.json").read_bytes())
 reload_raw = (trust / "proposals/02_reload_demo_app_unapproved.json").read_bytes()
 state["approvals"].append(dict(state["approvals"][0], proposal_digest=sha256(reload_raw).hexdigest()))
+compensation = json.loads(reload_raw)
+compensation["proposal_id"] = "ee4fc644cb934aa59f1ee61c4507b067"
+compensation["reason"] = "restore the reviewed pre-restart fixture state"
+encoded = json.dumps(compensation).encode()
+(trust / "proposals/reverse.json").write_bytes(encoded)
+state["approvals"].append(dict(state["approvals"][0], proposal_digest=sha256(encoded).hexdigest()))
 for approval in state["approvals"]:
     approval["expires_at_ns"] = time.time_ns() + 600_000_000_000
 (trust / "state.json").write_text(json.dumps(state))
