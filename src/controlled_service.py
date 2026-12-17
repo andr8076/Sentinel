@@ -84,7 +84,8 @@ class ControlledService:
         proposal = auth.proposal
         if proposal.target != "demo-app" or proposal.action_type not in OPERATIONS or proposal.params:
             raise RecoveryDenied("outside the service allowlist")
-        signer, trusted, expires = self.keys.verify_bound(envelope, DOMAIN, service_binding(auth, before))
+        signer, trusted, expires = self.keys.verify_bound(
+            envelope, DOMAIN, service_binding(auth, before), now=self.broker.last_clock_ns)
         if signer != approved_by or trusted != auth.trusted_digest or self.broker.last_clock_ns >= expires:
             raise RecoveryDenied("signed approval is expired or differs from trusted state")
         return auth
@@ -188,7 +189,8 @@ class ControlledService:
         """Release one hold without claiming success or repeating any action."""
         with self._verified() as db:
             binding, actor, trusted = self._review(db)
-            signer, digest, expiry = self.keys.verify_bound(envelope, REVIEW_DOMAIN, binding)
+            signer, digest, expiry = self.keys.verify_bound(
+                envelope, REVIEW_DOMAIN, binding, now=self.broker.last_clock_ns)
             if signer != actor or trusted != digest:
                 raise RecoveryDenied("wrong service reviewer or trusted state")
             if self._review(db) != (binding, actor, trusted) or self.broker.last_clock_ns >= expiry:

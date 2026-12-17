@@ -7,8 +7,8 @@ import sqlite3
 import stat
 import struct
 import sys
-import time
 
+from guard_authority import AttestedClock, initialize_clock, read_authority
 from controlled_service import ControlledService
 from sentinel.jsonutil import canonical_json, MAX_DOCUMENT_BYTES
 from sentinel.recovery import MAX_APPROVAL_EVIDENCE, RecoveryDenied
@@ -22,21 +22,8 @@ TRUST = Path("/opt/sentinel-phase4/fixtures")
 JOURNAL = Path("/var/lib/sentinel-phase4-guard")
 ENDPOINT = "/run/sentinel-phase4/guard.sock"
 STOP = Path("/run/sentinel-phase4/DISABLED")
-BOOT = Path("/proc/sys/kernel/random/boot_id")
 HEADER = struct.Struct("!cI")
 LIMIT = HEADER.size + MAX_DOCUMENT_BYTES + MAX_APPROVAL_EVIDENCE
-
-
-class BootClock:
-    """The harness provisions approvals for exactly one Linux boot."""
-
-    def __init__(self, boot):
-        self.boot = boot
-
-    def now_ns(self):
-        if BOOT.read_bytes() != self.boot:
-            raise RecoveryDenied("reprovision after reboot")
-        return time.clock_gettime_ns(time.CLOCK_BOOTTIME)
 
 
 class Guard(ControlledService):
@@ -50,8 +37,7 @@ class Guard(ControlledService):
 
 
 def provisioning():
-    return ((TRUST / "audience").read_text("ascii").strip(),
-            (TRUST / "operator.pub").read_bytes(), (TRUST / "boot").read_bytes())
+    return read_authority(TRUST)
 
 
 class GuardSource:
@@ -67,9 +53,10 @@ class GuardSource:
 
 def load_guard():
     source = GuardSource()
-    audience, public, boot = source.identity
-    keys = ApprovalKeys(audience, {"synthetic-admin": public})
-    return Guard(ServiceJournal(JOURNAL), source, keys=keys, clock=BootClock(boot))
+    identity = source.identity
+    keys = ApprovalKeys(identity.audience, {"synthetic-admin": bytes.fromhex(identity.operator)},
+                        require_issue=True)
+    return Guard(ServiceJournal(JOURNAL), source, keys=keys, clock=AttestedClock(identity))
 
 
 def execute_packet(raw, envelope):
@@ -162,6 +149,7 @@ if __name__ == "__main__":
         raise SystemExit("fixture guard account required")
     if sys.argv[1:] == ["initialize"]:
         ServiceJournal(JOURNAL).initialize()
+        initialize_clock()
     elif sys.argv[1:] == ["checkpoint"]:
         from service_checkpoint import checkpoint
         print(checkpoint(load_guard()))

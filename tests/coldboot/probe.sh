@@ -9,6 +9,9 @@ fixture=sentinel-phase4-fixture.service
 systemctl is-active --quiet "$fixture"
 systemctl is-active --quiet control.service
 test "$(systemctl show -p StatusText --value "$fixture")" = 'phase4 reloads=0'
+if [[ "$mode" != removed ]]; then
+  /usr/bin/python3 -s -B /opt/sentinel-phase4/authority.py "$mode"
+fi
 case "$mode" in
   stopped)
     test "$(systemctl show -p LoadState --value "$guard.service")" = loaded

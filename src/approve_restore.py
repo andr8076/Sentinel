@@ -11,14 +11,14 @@ from sentinel.schema import parse_proposal
 from signed_restore import DOMAIN
 
 
-def prepare_review(proposal_bytes, trusted_root, recovery_root, audience, expires_ns):
+def prepare_review(proposal_bytes, trusted_root, recovery_root, audience, expires_ns, issued_ns=None):
     """Compute claims from the exact proposal, trusted state and reviewed bytes."""
     proposal = parse_proposal(proposal_bytes)
     if (proposal.action_type != "config.restore" or proposal.target != "demo-app"
             or dict(proposal.params) != {"snapshot": "baseline"}):
         raise RecoveryDenied("only the demo-app baseline can be signed")
 
-    fields = approval_fields(proposal, trusted_root, audience, expires_ns)
+    fields = approval_fields(proposal, trusted_root, audience, expires_ns, issued_ns)
     # Read once so the operator sees the exact bytes that go into the signature.
     original = image(Path(recovery_root) / "target")
     metadata, _, configuration = original.partition(b"\n")
@@ -53,7 +53,7 @@ def main(argv=None):
 
     def prepare(proposal, args):
         return prepare_review(proposal, args.trusted_root, args.recovery_root,
-                              args.instance_id, args.expires_ns)
+                              args.instance_id, args.expires_ns, args.issued_ns)
 
     return run_cli(__doc__, configure, prepare, argv)
 

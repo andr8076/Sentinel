@@ -53,7 +53,8 @@ def prepare_review(raw, args):
     proposal = parse_proposal(raw)
     if proposal.target != "demo-app" or proposal.action_type not in OPERATIONS or proposal.params:
         raise RecoveryDenied("only fixture restart and reload are supported")
-    fields = approval_fields(proposal, args.trusted_root, args.instance_id, args.expires_ns)
+    fields = approval_fields(proposal, args.trusted_root, args.instance_id, args.expires_ns,
+                             getattr(args, "issued_ns", None))
     evidence = (args.incident, args.approval, args.public_key)
     if args.mode == "acknowledge-unknown":
         if not all(evidence):

@@ -5,7 +5,8 @@ units="$root/etc/systemd/system"
 app="$root/opt/sentinel-phase4"
 install -d "$app" "$units"/{graphical.target.wants,multi-user.target.wants}
 cp -r src/sentinel src/*.py "$app/"
-install -m 0644 tests/service_control/fixture.py "$app/"
+install -m 0644 tests/service_control/fixture.py tests/coldboot/authority.py "$app/"
+install -d "$app/fixtures"
 install -m 0644 tests/service_control/*.service tests/service_control/*.socket "$units/"
 cp "$units/sentinel-phase4-fixture.service" "$units/control.service"
 for unit in control sentinel-phase4-fixture; do

@@ -3,7 +3,6 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import pwd
-import secrets
 import time
 import socket
 import subprocess
@@ -27,10 +26,8 @@ state = json.loads((trust / "state.json").read_bytes())
 reload_raw = (trust / "proposals/02_reload_demo_app_unapproved.json").read_bytes()
 state["approvals"].append(dict(state["approvals"][0], proposal_digest=sha256(reload_raw).hexdigest()))
 for approval in state["approvals"]:
-    approval["expires_at_ns"] = time.clock_gettime_ns(time.CLOCK_BOOTTIME) + 600_000_000_000
+    approval["expires_at_ns"] = time.time_ns() + 600_000_000_000
 (trust / "state.json").write_text(json.dumps(state))
-(trust / "boot").write_bytes(Path("/proc/sys/kernel/random/boot_id").read_bytes())
-(trust / "audience").write_text(secrets.token_hex(32))
 
 left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
 with left, right:
@@ -39,6 +36,10 @@ with left, right:
     public = right.recv(33)
     assert len(public) == 32
     (trust / "operator.pub").write_bytes(public)
+    subprocess.run([sys.executable, "-s", "-B", str(trust.parent / "guard_authority.py"),
+                    "enroll", "--utc-ns", str(time.time_ns()), "--public-key", str(trust / "operator.pub")],
+                   check=True)
+    right.sendall(b"ready")
     executor = launch("exec", right)
 assert executor.wait(timeout=55) == 0
 assert operator.wait(timeout=10) == 0

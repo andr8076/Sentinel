@@ -37,7 +37,7 @@ class Review:
         return sha256(self.domain + self.claims).hexdigest()
 
 
-def approval_fields(proposal, trusted_root, audience, expires_ns):
+def approval_fields(proposal, trusted_root, audience, expires_ns, issued_ns=None):
     if type(audience) is not str or not DIGEST.fullmatch(audience):
         raise RecoveryDenied("invalid instance ID")
     state = load_trusted_state(trusted_root)
@@ -52,7 +52,11 @@ def approval_fields(proposal, trusted_root, audience, expires_ns):
     if type(expires_ns) is not int or not 0 < expires_ns <= approval.expires_at_ns:
         raise RecoveryDenied("expiry must fit the trusted approval window")
 
+    if issued_ns is not None and (type(issued_ns) is not int or not 0 < issued_ns < expires_ns
+                                  or expires_ns - issued_ns > 600_000_000_000):
+        raise RecoveryDenied("invalid issue time or approval longer than ten minutes")
     return {
+        **({"issued_ns": issued_ns} if issued_ns is not None else {}),
         "audience": audience,
         "actor": approval.approved_by,
         "expires_ns": expires_ns,
@@ -99,6 +103,7 @@ def run_cli(description, configure, prepare, argv):
     parser.add_argument("--trusted-root", type=Path, required=True)
     configure(parser)
     parser.add_argument("--instance-id", required=True)
+    parser.add_argument("--issued-ns", type=int, help="UTC issue time required by the service guard")
     parser.add_argument("--expires-ns", type=int, required=True)
     parser.add_argument("--key", type=Path, help="encrypted Ed25519 PEM key. Omit for review only")
     args = parser.parse_args(argv)

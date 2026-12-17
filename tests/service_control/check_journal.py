@@ -20,15 +20,17 @@ restart = (fixtures / "proposals/01_restart_demo_app.json").read_bytes()
 reload = (fixtures / "proposals/02_reload_demo_app_unapproved.json").read_bytes()
 channel = socket.socket(fileno=int(sys.argv[3]))
 channel.settimeout(40)
-audience = (fixtures / "audience").read_text()
+
 
 
 def sign(name, incident=None):
+    audience = loads_strict((fixtures / "authority.json").read_bytes())["audience"]
+    issued = time.time_ns()
     mode = "authorize" if incident is None else "acknowledge-unknown"
     args = [sys.executable, "-s", "-B", str(fixtures.parent / "approve_service.py"),
             mode, "--proposal", str(fixtures / "proposals" / name),
-            "--trusted-root", str(fixtures), "--instance-id", audience, "--expires-ns",
-            str(time.clock_gettime_ns(time.CLOCK_BOOTTIME) + 180_000_000_000)]
+            "--trusted-root", str(fixtures), "--instance-id", audience, "--issued-ns", str(issued),
+            "--expires-ns", str(issued + 180_000_000_000)]
     purpose = b"service action"
     if incident is not None:
         (root / "incident").write_bytes(canonical_json(incident))
@@ -63,6 +65,7 @@ with tempfile.TemporaryDirectory() as directory:
         signer = Ed25519PrivateKey.generate()
         public = signer.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         channel.sendall(public)
+        assert channel.recv(8) == b"ready"
         assert not os.access("/run/sentinel-phase4/restart.sock", os.W_OK)
         assert not os.access("/run/sentinel-phase4/reload.sock", os.W_OK)
         assert not os.access("/run/sentinel-phase4/audit.sock", os.W_OK)
