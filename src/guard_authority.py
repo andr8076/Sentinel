@@ -64,6 +64,9 @@ def provision(mode, utc, public=None):
     fd = os.open(ROOT, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
+        info = os.fstat(fd)
+        if info.st_uid != 0 or info.st_mode & 0o022:
+            raise RecoveryDenied("private administrator provisioning directory required")
         path = ROOT / "authority.json"
         previous = None if mode == "enroll" else read_authority()
         if mode == "enroll" and path.exists():
@@ -121,14 +124,21 @@ class AttestedClock:
 
     def now_ns(self):
         auth = self.identity
+        info = self.path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600):
+            raise RecoveryDenied("unsafe clock database")
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True,
                                      isolation_level=None)) as db:
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA synchronous=EXTRA")
             db.execute("BEGIN IMMEDIATE")
-            generation, boot, last, floor, sequence, blocked = db.execute(
+            row = db.execute(
                 "SELECT generation, boot, ticks, wall, sequence, blocked FROM floor WHERE id=1"
             ).fetchone()
+            if row is None or any(type(row[i]) is not int or row[i] < 0 for i in (0, 2, 3, 4, 5)):
+                raise RecoveryDenied("invalid clock history")
+            generation, boot, last, floor, sequence, blocked = row
             ticks = elapsed()
             wall = time.time_ns()
             current = BOOT.read_text().strip()
@@ -155,4 +165,8 @@ if __name__ == "__main__":
     parser.add_argument("--utc-ns", type=int, required=True)
     parser.add_argument("--public-key", type=Path)
     args = parser.parse_args()
-    print(provision(args.mode, args.utc_ns, args.public_key.read_bytes() if args.public_key else None))
+    public = None
+    if args.public_key:
+        with args.public_key.open("rb") as stream:
+            public = stream.read(33)
+    print(provision(args.mode, args.utc_ns, public))

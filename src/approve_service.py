@@ -87,7 +87,12 @@ def main(argv=None):
         parser.add_argument("--approval", type=Path)
         parser.add_argument("--public-key", type=Path, help="trusted raw Ed25519 public key")
 
-    return run_cli(__doc__, configure, prepare_review, argv)
+    def prepare(raw, args):
+        if args.issued_ns is None:
+            raise RecoveryDenied("service approval requires --issued-ns in UTC nanoseconds")
+        return prepare_review(raw, args)
+
+    return run_cli(__doc__, configure, prepare, argv)
 
 
 if __name__ == "__main__":

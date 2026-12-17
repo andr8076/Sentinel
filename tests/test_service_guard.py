@@ -1,8 +1,7 @@
 """Input boundaries and fixture trust changes at the signed-request guard."""
-import unittest
 from pathlib import Path
 import tempfile
-
+import unittest
 from unittest.mock import Mock, patch
 
 import sentinel_test_support as support
@@ -83,6 +82,16 @@ class AuthorityTests(unittest.TestCase):
 
     def test_disappearing_clock_database_never_reinitialized(self):
         self.path.unlink()
-        import sqlite3
-        self.assertRaises(sqlite3.Error, self.read, self.record, self.utc, 100, "previous")
+        self.assertRaises(FileNotFoundError, self.read, self.record, self.utc, 100, "previous")
         self.assertFalse(self.path.exists())
+
+    def test_clock_rejects_replaced_database_link(self):
+        real = self.path.rename(self.path.parent / "other.db")
+        self.path.symlink_to(real)
+        self.assertRaises(RecoveryDenied, self.read, self.record, self.utc, 100, "previous")
+
+    def test_time_jump_and_elapsed_regression_each_fail_closed(self):
+        self.read(self.record, self.utc + 10, 110, "previous")
+        self.assertRaises(RecoveryDenied, self.read, self.record, self.utc + 20, 109, "previous")
+        fresh = authority.Authority("a"*64, "b"*64, "previous", 2, self.utc + 50, 150)
+        self.assertRaises(RecoveryDenied, self.read, fresh, self.utc + 10**11, 155, "previous")

@@ -261,9 +261,30 @@ with the historical public key. Older journal entries replay in their
 original representation. The earlier unsigned fixture entry point remains
 available for existing simulations.
 
-The signed path currently uses the fixture broker and test witness. An
-operator review and signing command is available below. Production time and independent witness services,
-key lifecycle management, and service privileges are separate work.
+The signed path uses the fixture broker and a test witness. The service
+guard requires a signed UTC issue time. The injected-clock configuration
+tests can still read older envelopes. Use `require_issue=True` with
+`ApprovalKeys` for the UTC approval window.
+
+### Reversing a committed configuration change
+
+Before a signed change reaches BEGIN, the executor saves the original
+configuration under its full image digest in the private journal directory
+and syncs the file and directory. These files contain the original bytes.
+Protect them along with the journal. Keep the preimage for as long as
+reversal can be required.
+
+For a reversal, prepare a new `config.restore` proposal for `demo-app`
+using the existing `last-known-good` snapshot selector. It selects the
+preimage of the latest signed commit. It does not certify the old
+configuration as healthy. Inspect the displayed bytes. Require a new
+proposal ID, a matching trusted approval and a separate signature.
+The executor checks the current configuration, ownership, permissions
+and package inventory against the anchored commit and verifies the
+complete old image. A missing or altered preimage or intervening state
+change blocks reversal. The reversal has its own BEGIN and COMMIT.
+Earlier approvals remain spent. Restoration of an interrupted write
+continues to use the Stage 3 recovery point.
 
 ### Operator review and signing
 
@@ -319,12 +340,9 @@ with `request(b"?")` and submit a signed acknowledgement with
 `request(b"R" + resolution)`. The trusted operator retains the original
 approval independently.
 
-The harness provisions a random instance ID and one operator public key
-over a private startup channel. It gives the disposable approval records
-ten minutes on CLOCK_BOOTTIME and signs for three minutes. A different
-Linux boot ID prevents further approvals under these credentials. This
-limits the trial to one boot. It does not establish trusted wall time,
-rotation or recovery of outstanding holds after a real reboot.
+The fixture provisions a random instance ID and an Ed25519 public key
+over a private startup channel. The guard checks the signed issue and
+expiry times using [administrator-attested UTC](#administrator-attested-utc).
 The guard and administrator are trusted. A compromised executor can
 withhold messages or submit valid unused approvals within their scope,
 but cannot issue a raw restart or reload through its own socket grants.
@@ -390,19 +408,52 @@ proposal, the hold remains. A review never dispatches, clears DISABLED,
 attributes the change or permits reuse of the proposal. Version 1 journals
 upgrade to version 2 in a single transaction on first locked access.
 
+### Administrator-attested UTC
+
+The administrator enrolls a verified raw 32-byte Ed25519 public key
+and supplies an independently trusted UTC reference in Unix nanoseconds.
+Run the root-owned `guard_authority.py` from the installed fixture with
+`enroll --public-key operator.pub --utc-ns "$UTC_NS"`. The operator keeps
+the encrypted private key. The administrator must authenticate the public
+key out of band. Initial enrollment is exclusive. A new boot or expiry of
+the one-hour attestation requires `attest --utc-ns "$UTC_NS"`. This
+preserves the instance and key. The test administrator uses disposable
+credentials and simulates a trusted reference with the runner or guest
+clock. The tests do not establish external clock accuracy.
+
+Provision only while the guard is stopped. Use `rotate --public-key
+replacement.pub --utc-ns "$UTC_NS"` to replace the key and instance
+together. Preserve old public keys for audit. Resolve pending holds
+before a planned rotation. If an emergency rotation invalidates the
+original approver, keep the incident blocked for independent investigation.
+
+The guard records a durable generation, boot ID, elapsed boot time,
+UTC high-water mark and sequence in its private clock database. Every
+successful trusted read persists the new floor. A backward clock,
+more than five seconds of deviation from the attested reference plus
+elapsed boot time, or a stale boot or generation blocks approvals.
+A later administrator attestation must clear the prior time floor.
+Missing clock state cannot be reinitialized by a request. This design
+trusts the administrator, kernel and guard storage. It cannot detect
+coordinated rollback of all trusted storage.
+
 ### Service signing
 
 Use the operator account on the disposable fixture host. Keep the encrypted
 Ed25519 PEM key private (0400 or 0600) and obtain the instance ID, policy,
 approval window and original public key from trusted provisioning.
 The following example assumes the fixture service is running and the
-harness supplies INSTANCE_ID and EXPIRES_NS in its own clock domain.
+administrator supplies the provisioned instance ID and the operator uses
+UTC nanoseconds for ISSUED_NS and EXPIRES_NS. The signed window can be
+at most ten minutes. Use the provisioned fixture directory, including
+the trusted approval for this exact proposal.
 
 ```bash
 umask 077
 export PYTHONPATH=src
-common=(--proposal fixtures/proposals/01_restart_demo_app.json
-        --trusted-root fixtures --instance-id "$INSTANCE_ID" --expires-ns "$EXPIRES_NS")
+common=(--proposal "$TRUST/proposals/01_restart_demo_app.json"
+        --trusted-root "$TRUST" --instance-id "$INSTANCE_ID"
+        --issued-ns "$ISSUED_NS" --expires-ns "$EXPIRES_NS")
 python3 -m approve_service authorize "${common[@]}"
 python3 -m approve_service authorize "${common[@]}" --key operator.pem > approval.json
 ```
@@ -416,7 +467,7 @@ never dispatches. The checked-in reload fixture is deliberately unapproved.
 
 For a hold, export the first value of `review_binding()` as canonical JSON
 without a trailing newline to incident.json. Retain the original signed
-approval unchanged. Use a fresh expiry within the trusted window and keep
+approval unchanged. Refresh both times in the common arguments and keep
 both sockets stopped. Supply the trusted 32-byte raw public key separately.
 
 ```bash

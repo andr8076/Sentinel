@@ -1,19 +1,17 @@
 """Phase 4 fixture executor. No CLI, host services or request-selected paths."""
 from dataclasses import dataclass
 from hashlib import sha256
-
+import os
 from pathlib import Path
 import tempfile
-import os
 
 from recovery_engine import image, read_file
 import recovery_store as store
-from sentinel.recovery import AttributedBegin
 from sentinel.broker import Authorization, Denial, SimulatedRepairBroker
 from sentinel.policy import APPROVAL_REQUIRED
-from sentinel.recovery import RecoveryDenied
+from sentinel.recovery import AttributedBegin, RecoveryDenied
 
-# Immutable fixture registry. A proposal can name only this exact revision.
+# Fixed baseline. The only other selector refers to the previous signed commit.
 BASELINE = b'{"profile":"baseline","version":1}\n'
 
 

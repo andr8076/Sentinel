@@ -16,7 +16,7 @@ sudo debootstrap --variant=minbase --include=systemd-sysv,dbus,python3 \
 # Resolve virtual Python dependencies with apt after the base system is configured.
 echo 'deb https://archive.ubuntu.com/ubuntu noble main' | sudo tee "$root/etc/apt/sources.list"
 sudo chroot "$root" apt-get -o Acquire::Retries=2 update -qq
-sudo chroot "$root" apt-get install -y --no-install-recommends python3-cryptography
+sudo chroot "$root" apt-get -o Dpkg::Use-Pty=0 install -y --no-install-recommends python3-cryptography
 sudo bash tests/coldboot/install.sh "$root"
 truncate -s 2G "$out/system.img"
 sudo mkfs.ext4 -q -F -d "$root" "$out/system.img"

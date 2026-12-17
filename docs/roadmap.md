@@ -10,7 +10,7 @@ delayed, not prohibited. The repository contains Stage 1B (security
 foundation, simulation-only) and an implemented Stage 2 containment
 **prototype**. The production gate passed on Ubuntu 24.04 in [GitHub run 49638465760](https://github.com/andr8076/Sentinel/actions/runs/49638465760).
 
-**Stage 3 passed the simulated recovery gate.** Stage 4 controlled execution is in progress. Stage 3
+**Stage 3 passed the simulated recovery gate.** Stage 4 passed the controlled execution fixture gate. Stage 3
 covers independent recovery without AI, including file backups, permission
 preservation, Btrfs snapshots where supported, interruption detection,
 automatic rollback and emergency disable. Broker integration for controlled
@@ -109,8 +109,9 @@ twice.
 
 ## Stage 4 — Controlled execution
 
-**Fixture validation in progress.** `src/controlled_restore.py` accepts the approved
-`config.restore` for `demo-app` and the fixed baseline. The Stage 3 lock spans
+**Fixture gate passed.** `src/controlled_restore.py` accepts an approved
+`config.restore` for `demo-app` and the fixed baseline. The signed path also
+accepts a separately approved reversal of the most recent signed commit. The Stage 3 lock spans
 intake through verified closure. If interrupted, call recovery before retrying.
 The signed path checks an Ed25519 approval before recording BEGIN and again at
 the write boundary. The anchored journal retains the signed envelope after
@@ -154,11 +155,30 @@ witness and retained the conflicting copy. The guard reconciles
 [interrupted commits](durability.md#recovering-an-interrupted-journal-update)
 without repeating service actions. Unexplained differences stay blocked.
 
-Stage 4 remains open. The running-host removal test passed. Cold-boot
-independence still needs verification. The fixture binds approvals
-to a single Linux boot. Production key provisioning and trusted time
-across reboot remain open. The reversibility gate also needs evidence
-for each supported effect. A restart loses the old process and its memory.
+The [cold-boot trial](https://github.com/andr8076/Sentinel/actions/runs/50045636393)
+booted one Ubuntu disk four times. Independent services started and handled
+reload and restart with the guard stopped, during a guard crash, on the next
+boot and after removal of the Sentinel units and executables. The guest
+refused stale time, checked signature continuity after administrator
+reattestation and rejected the old key after rotation. The test simulates
+the administrator's UTC reference with disposable test infrastructure.
+See [UTC provisioning](durability.md#administrator-attested-utc).
+
+The [service reversal trial](https://github.com/andr8076/Sentinel/actions/runs/50045800272)
+verified the active fixture's state across a reload, a restart that
+returned its counter to zero and a separately signed reload that restored
+the pre-restart count. All ten transitions remained witnessed.
+[Configuration regression tests](https://github.com/andr8076/Sentinel/actions/runs/50045800284)
+verified a new signed transaction that restored exact previous bytes and
+metadata and rejected a modified backup.
+
+**Scope.** These results cover the private configuration tree and a
+disposable service whose only application state is its reload counter.
+The counter and active state are recoverable. A restarted process has a
+new invocation and loses its old memory. Keep stateful workloads outside
+the allowlist until they have their own demonstrated recovery mechanism.
+The fixture gate does not authorize deployment or live repairs.
+Stage 5 starts with read-only observation.
 
 **Purpose.** Exactly one executor, capable of a minimal set of typed actions,
 with every effect journalled.
