@@ -41,6 +41,13 @@ touch /run/sentinel-lab/events.log /run/sentinel-lab/canary
 chmod 0666 /run/sentinel-lab/canary
 systemctl daemon-reload
 systemctl start sentinel-observer.socket sentinel-lab.service
+# A different unprivileged user must see EACCES before reaching the worker.
+runuser -u sentinel-fixture -- /usr/bin/python3 -I -S -B - <<'PY'
+import errno
+import socket
+with socket.socket(socket.AF_UNIX) as sock:
+    assert sock.connect_ex("/run/sentinel-observer.sock") == errno.EACCES
+PY
 if ! timeout 100 /usr/bin/python3 -I -S -B tests/experiments/scenarios.py; then
     journalctl -b --no-pager -u 'sentinel-observer*' -u sentinel-lab.service -n 40 || true
     exit 1

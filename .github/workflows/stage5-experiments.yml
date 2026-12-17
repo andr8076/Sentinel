@@ -19,4 +19,5 @@ jobs:
         run: |
           set -o pipefail
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT /bin/bash tests/experiments/run.sh | tee "$RUNNER_TEMP/lab"
-          grep '^LAB_OK ' "$RUNNER_TEMP/lab" >> "$GITHUB_STEP_SUMMARY"
+          grep -q '^LAB_OK ' "$RUNNER_TEMP/lab"
+          grep -E '^(SAMPLE_OK|CRASH_OK|LAB_OK) ' "$RUNNER_TEMP/lab" | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"

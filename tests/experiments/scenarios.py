@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import threading
 import time
 
 ROOT = Path("/run/sentinel-lab")
@@ -44,13 +45,25 @@ def fingerprint():
             prop("InvocationID"), prop("MainPID"), prop("ActiveState"), os.statvfs(DISK).f_bavail)
 
 
+def request():
+    # Keep even the systemd query client off the host network, with read-only mounts.
+    return subprocess.run([
+        "/usr/bin/systemd-run", "--quiet", "--collect", "--wait", "--pipe", "--service-type=exec",
+        "--uid=sentinel-sampler", "--gid=sentinel-sampler", "--property=PrivateNetwork=yes",
+        "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
+        "--property=InaccessiblePaths=/tmp /var/tmp /dev/shm /run/sentinel-lab",
+        "--property=NoNewPrivileges=yes", "--property=CapabilityBoundingSet=",
+        "--property=RestrictAddressFamilies=AF_UNIX", "--property=PrivateDevices=yes",
+        "--property=RestrictNamespaces=yes", "--property=RuntimeMaxSec=10",
+        "/usr/bin/python3", "-I", "-S", "-B", "/opt/sentinel-lab/observer_sampler.py"
+    ], capture_output=True, timeout=15, stdin=subprocess.DEVNULL)
+
+
 def sample(label, events=READY, expected=ACTIVE, *, down=False, high=False):
     before = fingerprint()
     assert before[5] == expected["ActiveState"]
     start = time.monotonic_ns()
-    run = subprocess.run(["/usr/sbin/runuser", "-u", "sentinel-sampler", "--",
-                          "/usr/bin/python3", "-I", "-S", "-B", "/opt/sentinel-lab/observer_sampler.py"],
-                         capture_output=True, timeout=12)
+    run = request()
     elapsed = (time.monotonic_ns() - start) // 1_000_000
     assert fingerprint() == before, "observed fixture changed during sample"
     assert PRIVATE not in run.stdout + run.stderr and not run.stderr
@@ -136,4 +149,53 @@ ctl("stop", "sentinel-observer.socket")
 sample("observer-down", down=True)
 ctl("start", "sentinel-observer.socket")
 sample("observer-recovered")
+# The sampler receives neither a trigger nor the injection times.
+def poll_crash(delay):
+    target = int(prop("MainPID"))
+    assert target > 1 and prop("ActiveState") == "active"
+    killed = dict(FAILED, Result="signal")
+    sent = []
+
+    def crash():
+        sent.append(time.monotonic_ns())
+        os.kill(target, signal.SIGKILL)
+
+    timer = threading.Timer(delay, crash)
+    timer.start()
+    good = gaps = 0
+    try:
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            started = time.monotonic_ns()
+            run = request()
+            received = time.monotonic_ns()
+            if run.returncode:
+                # A crash between systemctl reads must discard the mixed sample.
+                assert sent and run.returncode == 1 and run.stdout == b'{"error":"unavailable"}\n'
+                gaps += 1
+                assert gaps <= 1
+            else:
+                result = json.loads(run.stdout)
+                if result["unit"] == killed:
+                    assert sent and prop("ActiveState") == "failed"
+                    assert prop("ExecMainStatus") == str(signal.SIGKILL)
+                    latency = (received - sent[0]) // 1_000_000
+                    assert 0 <= latency < 5000
+                    print("CRASH_OK", latency, "ms", good, "active samples", gaps, "gaps", flush=True)
+                    return
+                assert result["unit"] == ACTIVE
+                if sent and started > sent[0] + 250_000_000:
+                    raise AssertionError("stale active state")
+                good += 1
+            time.sleep(max(0, 0.25 - (received - started) / 1e9))
+        raise TimeoutError("no crash observation")
+    finally:
+        timer.cancel()
+        timer.join()
+
+
+for delay in (0.32, 0.63, 0.95):
+    poll_crash(delay)
+    restart()
+sample("final-healthy")
 print("LAB_OK", len(results), "samples; max request ms", max(ms for _, ms in results))
