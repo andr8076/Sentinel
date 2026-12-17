@@ -335,7 +335,13 @@ class ControlledServiceTests(unittest.TestCase):
             self.assertEqual(self.fresh().reconcile(), "needs_review")
 
     def interrupt(self, state, window):
-        envelope = self.envelope()
+        if state == "reviewed_unknown":
+            self.hold()
+            with (patch("service_gateway.require_drained"),
+                  patch("service_gateway.observe", return_value=OLD)):
+                envelope = self.review()
+        else:
+            envelope = self.envelope()
         exchange = self.executor.witness.exchange
         staged = None
 
@@ -355,8 +361,12 @@ class ControlledServiceTests(unittest.TestCase):
             try:
                 with (patch("service_gateway.observe", return_value=OLD),
                       patch("service_gateway.apply", return_value=RECEIPT),
+                      patch("service_gateway.require_drained"),
                       patch.object(self.executor.witness, "exchange", side_effect=crash)):
-                    self.executor.execute(RAW, envelope)
+                    if state == "reviewed_unknown":
+                        self.executor.resolve(envelope)
+                    else:
+                        self.executor.execute(RAW, envelope)
             finally:
                 os._exit(48)
         self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 47)
@@ -466,3 +476,31 @@ class ControlledServiceTests(unittest.TestCase):
             db.executescript("DROP TABLE staged; DROP TABLE abandoned; PRAGMA user_version=0;")
         self.assertEqual(self.fresh().history(), original)
         self.assertEqual(self.fresh().reconcile(), "needs_review")
+
+    def test_interrupted_review_before_commit_does_not_clear_hold(self):
+        self.interrupt("reviewed_unknown", "stage")
+        self.assertEqual(self.recover(["needs_review"]), 1)
+        self.assertIsNone(self.fresh().history()[0]["resolution"])
+
+    def test_interrupted_review_after_commit_retains_acknowledgement(self):
+        signed = self.interrupt("reviewed_unknown", "local")
+        self.assertEqual(self.recover(["reviewed_unknown"]), 0)
+        self.assertEqual(self.fresh().history()[0]["resolution"], signed)
+
+    def test_pending_transition_prevents_checkpoint_replacement(self):
+        self.hold()
+        checkpoint(self.executor)
+        with (patch("service_gateway.require_drained"),
+              patch("service_gateway.observe", return_value=NEW)):
+            signed = self.review()
+            exchange = self.executor.witness.exchange
+
+            def drop(packet):
+                if packet[:1] == b"!":
+                    raise RecoveryDenied("before witness confirmation")
+                exchange(packet)
+
+            with patch.object(self.executor.witness, "exchange", side_effect=drop):
+                self.assertRaises(RecoveryDenied, self.executor.resolve, signed)
+        self.assertRaises(RecoveryDenied, restore_checkpoint, self.fresh(), lambda: None)
+        self.assertEqual(self.recover(["reviewed_unknown"]), 0)

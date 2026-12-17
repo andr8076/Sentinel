@@ -148,8 +148,14 @@ the result on hold until signed acknowledgement. The removal check
 uninstalls the fixture gateway units, checks that both services stay up
 and reloads the managed fixture independently. This covers a running host.
 
-Stage 4 remains open. Test recovery from divergent histories and prove
-host independence through boot and removal. The fixture binds approvals
+The [journal recovery trial](https://github.com/andr8076/Sentinel/actions/runs/50043278616)
+recovered a truncated journal from a checkpoint matching the independent
+witness and retained the conflicting copy. The guard reconciles
+[interrupted commits](durability.md#recovering-an-interrupted-journal-update)
+without repeating service actions. Unexplained differences stay blocked.
+
+Stage 4 remains open. The running-host removal test passed. Cold-boot
+independence still needs verification. The fixture binds approvals
 to a single Linux boot. Production key provisioning and trusted time
 across reboot remain open. The reversibility gate also needs evidence
 for each supported effect. A restart loses the old process and its memory.

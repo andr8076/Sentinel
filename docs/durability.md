@@ -453,15 +453,64 @@ against the witness before execution, reconciliation, review and verified
 history reads. Use `ControlledService.history()` for verified reads.
 `ServiceJournal.history()` reads only local evidence.
 
-The guard commits locally first and waits for acknowledgement of
-dispatch intent before contacting systemd. An outage, timeout, or crash
-between the two commits can leave different histories. Freeze operations
-and preserve both databases for investigation. Never silently initialize
-a replacement ledger or import old evidence as trusted history. The
-schema migration preserves local rows but cannot attest past operations.
+### Recovering an interrupted journal update
 
-The witness retains commitments, not backups of the signed documents.
-It cannot prove a reported effect occurred, prevent direct use of an
-action socket by a compromised guard, or detect coordinated rollback of
-both stores. Production needs a trusted way to recover from divergent
-histories.
+Every service transition now uses three durable steps under the guard
+directory lock.
+
+1. The guard opens a local SQLite transaction and computes the resulting
+   history digest. The witness verifies the proposed transition against
+   its committed history and saves one pending commitment.
+2. The guard commits the local transaction.
+3. The witness compares the local digest with the pending commitment
+   and commits the matching event. Dispatch requires acknowledgement of
+   this final step for the dispatch intent.
+
+Reconciliation runs before processing a new request. An exact match
+with the proposed digest completes the pending event. An exact match
+with its predecessor records the abandoned attempt separately and keeps
+the previous committed history. Any other digest blocks both paths and
+preserves the pending commitment. Reads and checkpoint recovery cannot
+settle a pending event. A lost final reply requires reconciliation, never
+a second dispatch. A committed dispatch without a committed outcome still
+requires operator review. Only a committed signed resolution releases it.
+
+Upgrade the fixture guard and witness together while stopped. On first
+access the witness adds staging tables to an existing version-zero
+ledger. It never creates a new ledger during recovery. The legacy append
+message cannot authorize dispatch under the new protocol. A mismatch
+from before staging was introduced still requires investigation.
+
+### Offline service checkpoint recovery
+
+The [runner trial](https://github.com/andr8076/Sentinel/actions/runs/50043278616)
+removed a signed resolution from the local journal, confirmed that reads
+failed, then recovered the exact witnessed state without a service action.
+This procedure assumes the witness is independently trusted and intact.
+
+- As the fixture guard account, run `service_guard.py checkpoint` against
+  a healthy, nonempty journal. It saves a private SQLite snapshot under
+  `/var/lib/sentinel-phase4-guard/checkpoint` and prints the verified digest.
+  Archive snapshots securely outside the guard account. Move an existing
+  checkpoint aside before taking another. Existing files are never replaced.
+- If the local history diverges, preserve both databases. An administrator
+  must create the root-owned `/run/sentinel-phase4/DISABLED` marker,
+  stop the guard socket and service, stop both action sockets and drain
+  the handlers. Keep the witness available. Keep the system stopped while
+  investigating and restoring.
+- For a readable local journal, place the matching checkpoint back in its
+  original directory with guard ownership, directory mode 0700 and file
+  mode 0600. As the guard account run `service_guard.py restore-checkpoint`.
+  It verifies the full ordered history against the witness, saves the
+  conflicting database in a new private `conflict-*` directory and prints
+  its path. It checks the reconstructed rows and maintenance conditions
+  again before committing. The stop marker remains in place.
+- Review the retained evidence and reconcile before resuming. Missing,
+  empty, stale or altered checkpoints cannot repair a conflict. An
+  unreadable database, missing witness, unresolved staging conflict or
+  absence of an exact snapshot requires further investigation. Never
+  recreate a witness from the guard's copy.
+
+The witness retains commitments, not backups of signed documents.
+It cannot prove an effect occurred, prevent direct use of an action
+socket by a compromised guard or detect coordinated rollback of both stores.
