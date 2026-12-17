@@ -199,6 +199,10 @@ or Sentinel's own code; concurrent duplicate requests execute once.
 
 ## Stage 5 — System monitoring
 
+**In progress.** The [observation lab](observation.md) tests bounded samples,
+independently injected faults and healthy controls on a disposable runner.
+The continuous operation gate remains open.
+
 **Purpose.** Observe the host without changing it.
 
 **Adds.** A read-only observer account collecting unit states, logs, resource

@@ -75,3 +75,16 @@ class SamplerTests(unittest.TestCase):
                        raw.replace(b'"other": 1', b'"other": 1,"other":2'), b"{}"):
             with self.assertRaises(ValueError):
                 sampler.validate(packet, 10, 20)
+
+    def test_active_to_active_restart_invalidates_sample(self):
+        state = {"ActiveState": "active", "SubState": "running", "Result": "success"}
+        before = (state, "a" * 32, "23")
+        self.assertEqual(sampler.stable_unit(before, before), state)
+        for after in ((state, "b" * 32, "23"), (state, "a" * 32, "24")):
+            with self.assertRaises(ValueError):
+                sampler.stable_unit(before, after)
+
+    def test_unknown_systemd_values_are_redacted(self):
+        state = {"ActiveState": "active", "SubState": "SECRET", "Result": "success"}
+        record = (state, "a" * 32, "23")
+        self.assertEqual(sampler.stable_unit(record, record)["SubState"], "unknown")

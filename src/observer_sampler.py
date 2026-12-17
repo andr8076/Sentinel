@@ -54,11 +54,23 @@ def validate(raw, earliest, latest):
 
 def unit_state():
     result = subprocess.run(
-        ["/usr/bin/systemctl", "--system", "--no-pager", "--no-ask-password", "show",
-         "-p", "ActiveState,SubState,Result", "--", "sentinel-lab.service"],
+        ["/usr/bin/systemctl", "--system", "--no-pager", "--no-ask-password", "show", "--all",
+         "-p", "ActiveState,SubState,Result,InvocationID,MainPID", "--", "sentinel-lab.service"],
         capture_output=True, timeout=3, check=True, env={"LC_ALL": "C"})
     fields = unique([line.split("=", 1) for line in result.stdout.decode("ascii").splitlines()])
+    invocation = fields.pop("InvocationID", None)
+    pid = fields.pop("MainPID", None)
     require(fields.keys() == UNIT.keys())
+    require(invocation is not None and re.fullmatch("(?:[0-9a-f]{32})?", invocation))
+    require(pid is not None and re.fullmatch("[0-9]{1,10}", pid))
+    if fields["ActiveState"] == "active":
+        require(invocation and int(pid) > 1)
+    return fields, invocation, pid
+
+
+def stable_unit(before, after):
+    require(before == after)
+    fields, _, _ = after
     return {key: value if value in UNIT[key] else "unknown" for key, value in fields.items()}
 
 
@@ -75,9 +87,7 @@ def sample():
             raw.extend(chunk)
             require(len(raw) <= 2048)
     data = validate(raw, earliest, time.clock_gettime_ns(time.CLOCK_BOOTTIME))
-    after = unit_state()
-    require(before == after)
-    return {"unit": after, "observation": data}
+    return {"unit": stable_unit(before, unit_state()), "observation": data}
 
 
 if __name__ == "__main__":

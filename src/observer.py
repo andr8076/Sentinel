@@ -111,6 +111,8 @@ def observe():
         except (OSError, ValueError):
             snapshot[name] = None
     try:
+        if os.stat(ROOT).st_dev == os.stat(ROOT + "disk", follow_symlinks=False).st_dev:
+            raise OSError("missing fixture filesystem")
         disk = os.statvfs(ROOT + "disk")
         snapshot["free"] = disk.f_bavail * disk.f_frsize
     except OSError:

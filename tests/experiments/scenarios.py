@@ -149,6 +149,8 @@ ctl("stop", "sentinel-observer.socket")
 sample("observer-down", down=True)
 ctl("start", "sentinel-observer.socket")
 sample("observer-recovered")
+
+
 # The sampler receives neither a trigger nor the injection times.
 def poll_crash(delay):
     target = int(prop("MainPID"))
@@ -160,6 +162,8 @@ def poll_crash(delay):
         sent.append(time.monotonic_ns())
         os.kill(target, signal.SIGKILL)
 
+    # Establish a fresh active reading before arming each timer.
+    assert json.loads(request().stdout)["unit"] == ACTIVE
     timer = threading.Timer(delay, crash)
     timer.start()
     good = gaps = 0

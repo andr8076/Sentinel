@@ -1,4 +1,11 @@
-# Sentinel — Stages 1–2: Security Foundation + Containment Prototype (simulation only)
+# Sentinel
+
+**Stage 5 is in progress.** The [observation experiments](docs/observation.md)
+exercise a read-only worker and a disposable Linux service on GitHub Actions.
+The [roadmap](docs/roadmap.md) tracks the earlier recovery and controlled
+execution gates. No general host deployment is enabled.
+
+## Stages 1–2
 
 Sentinel is a design for a local, AI-assisted, self-healing Linux service.
 Stage 1 is **not** host integration. It is the security foundation: a small,
@@ -15,10 +22,9 @@ The production gate passed on Ubuntu 24.04 in [GitHub run 49638465760](https://g
 has no executor, no host observation, no network/GPU access and no live
 deployment.
 
-Nothing in this repository can change a host. There is no executor for the real
-system, no privileged shell, no systemd integration, no network access and no
-external dependencies (Python 3.14 standard library only). All "trusted" state
-is synthetic, lives in `fixtures/` and is labelled as simulated.
+The Stage 1 simulation uses synthetic state in `fixtures/`. Later integration
+tests create accounts, load policies and change services on disposable runners.
+Keep privileged test harnesses off personal and production machines.
 
 ## What Stage 1 demonstrates
 
