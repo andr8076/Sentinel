@@ -1,5 +1,8 @@
 """Signed service intent, replay and conservative interruption recovery."""
+from contextlib import closing
+import os
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import ANY, patch
@@ -16,7 +19,7 @@ from sentinel.recovery import RecoveryDenied
 from sentinel.trust import SwapTrustedSource
 from service_gateway import Operation, ServiceDenied, ServiceReceipt, ServiceUncertain, Snapshot
 from service_journal import ServiceJournal
-from service_witness import Ledger, provision
+from service_witness import EVENT, Ledger, STATES, provision
 from signed_restore import ApprovalKeys
 
 RAW = support.proposal_bytes("01_restart_demo_app.json")
@@ -262,11 +265,11 @@ class ControlledServiceTests(unittest.TestCase):
         provision(self.audit)
         self.assertRaises(RecoveryDenied, self.fresh().reconcile)
 
-    def test_unwitnessed_local_commit_blocks_dispatch_and_recovery(self):
+    def test_unavailable_witness_rolls_back_before_dispatch(self):
         exchange = self.executor.witness.exchange
 
         def unavailable(packet):
-            if packet.startswith(b"+"):
+            if packet.startswith(b"S"):
                 raise RecoveryDenied("witness offline")
             exchange(packet)
 
@@ -274,9 +277,9 @@ class ControlledServiceTests(unittest.TestCase):
               patch("service_gateway.observe", return_value=OLD),
               patch("service_gateway.apply") as dispatch):
             self.assertRaises(RecoveryDenied, self.executor.execute, RAW, self.envelope())
-            self.assertRaises(RecoveryDenied, self.fresh().reconcile)
+            self.assertIsNone(self.fresh().reconcile())
         dispatch.assert_not_called()
-        self.assertEqual(self.journal.history()[0]["state"], "prepared")
+        self.assertEqual(self.journal.history(), ())
 
     def test_witness_rejects_repeated_and_skipped_transitions(self):
         from service_witness import EVENT, projection
@@ -286,17 +289,14 @@ class ControlledServiceTests(unittest.TestCase):
             head, last = projection(db)
         ledger = Ledger(self.audit)
         ledger.exchange(b"?" + head)
-        self.assertRaises(RecoveryDenied, ledger.exchange, b"+" + last)
+        self.assertRaises(RecoveryDenied, ledger.exchange, b"S" + last)
         parts = list(EVENT.unpack(last))
         for state in (0, 1, 2, 3, 5):
             parts[4] = state
-            self.assertRaises(RecoveryDenied, ledger.exchange, b"+" + EVENT.pack(*parts))
+            self.assertRaises(RecoveryDenied, ledger.exchange, b"S" + EVENT.pack(*parts))
         ledger.exchange(b"?" + head)
 
     def test_missing_intermediate_witness_event_blocks_reads(self):
-        import sqlite3
-        from contextlib import closing
-
         self.hold()
         with closing(sqlite3.connect(self.audit, isolation_level=None)) as db:
             db.execute("DELETE FROM events WHERE seq = 2")
@@ -318,16 +318,96 @@ class ControlledServiceTests(unittest.TestCase):
         self.assertEqual(self.fresh().history()[0]["state"], "cancelled")
 
     def test_lost_confirmation_is_uncertain_after_dispatch(self):
-        publish = self.executor._publish
+        exchange = self.executor.witness.exchange
 
-        def fail_confirmation(db):
-            if db.execute("SELECT state FROM operations").fetchone()[0] == "confirmed":
+        def fail_confirmation(packet):
+            if packet[:1] == b"S" and STATES[EVENT.unpack(packet[1:])[4]] == "confirmed":
                 raise RecoveryDenied("offline")
-            publish(db)
+            exchange(packet)
 
         with (patch("service_gateway.observe", return_value=OLD),
               patch("service_gateway.apply", return_value=RECEIPT) as dispatch,
-              patch.object(self.executor, "_publish", side_effect=fail_confirmation)):
+              patch.object(self.executor.witness, "exchange", side_effect=fail_confirmation)):
             self.assertRaises(ServiceUncertain, self.executor.execute, RAW, self.envelope())
         dispatch.assert_called_once()
-        self.assertRaises(RecoveryDenied, self.fresh().reconcile)
+        with patch("service_gateway.observe", return_value=NEW):
+            self.assertEqual(self.fresh().reconcile(), "needs_review")
+
+    def interrupt(self, state, window):
+        envelope = self.envelope()
+        exchange = self.executor.witness.exchange
+        staged = None
+
+        def crash(packet):
+            nonlocal staged
+            if packet[:1] == b"S":
+                staged = STATES[EVENT.unpack(packet[1:])[4]]
+            if staged == state and packet[:1] == b"!" and window == "local":
+                os._exit(47)
+            exchange(packet)
+            if staged == state and ((window == "stage" and packet[:1] == b"S")
+                                    or (window == "reply" and packet[:1] == b"!")):
+                os._exit(47)
+
+        pid = os.fork()
+        if pid == 0:
+            try:
+                with (patch("service_gateway.observe", return_value=OLD),
+                      patch("service_gateway.apply", return_value=RECEIPT),
+                      patch.object(self.executor.witness, "exchange", side_effect=crash)):
+                    self.executor.execute(RAW, envelope)
+            finally:
+                os._exit(48)
+        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 47)
+        return envelope
+
+    def recover(self, expected):
+        with (patch("service_gateway.observe", return_value=NEW),
+              patch("service_gateway.apply") as dispatch):
+            self.fresh().reconcile()
+            self.fresh().reconcile()
+            self.assertEqual([row["state"] for row in self.fresh().history()], expected)
+        dispatch.assert_not_called()
+        with closing(sqlite3.connect(self.audit)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM staged").fetchone()[0], 0)
+            return db.execute("SELECT count(*) FROM abandoned").fetchone()[0]
+
+    def test_loss_before_first_local_commit_retains_abandoned_evidence(self):
+        self.interrupt("prepared", "stage")
+        self.assertEqual(self.recover([]), 1)
+
+    def test_loss_after_first_local_commit_cancels_without_dispatch(self):
+        self.interrupt("prepared", "local")
+        self.assertEqual(self.recover(["cancelled"]), 0)
+
+    def test_loss_before_dispatch_commit_cancels_prepared(self):
+        self.interrupt("dispatching", "stage")
+        self.assertEqual(self.recover(["cancelled"]), 1)
+
+    def test_loss_after_dispatch_commit_holds_for_review(self):
+        self.interrupt("dispatching", "local")
+        self.assertEqual(self.recover(["needs_review"]), 0)
+
+    def test_loss_before_confirmation_commit_does_not_infer_success(self):
+        self.interrupt("confirmed", "stage")
+        self.assertEqual(self.recover(["needs_review"]), 1)
+
+    def test_loss_after_confirmation_commit_keeps_exact_receipt(self):
+        original = self.interrupt("confirmed", "local")
+        self.assertEqual(self.recover(["confirmed"]), 0)
+        self.assertEqual(self.fresh().history()[0]["approval"], original)
+
+    def test_loss_after_witness_commit_is_idempotent(self):
+        self.interrupt("confirmed", "reply")
+        self.assertEqual(self.recover(["confirmed"]), 0)
+
+    def test_divergence_during_pending_commit_keeps_both_histories_frozen(self):
+        self.interrupt("confirmed", "local")
+        with self.journal.locked() as db:
+            db.execute("UPDATE operations SET after_reloads = 999")
+        for _ in range(2):
+            self.assertRaises(RecoveryDenied, self.fresh().reconcile)
+        with closing(sqlite3.connect(self.audit)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM staged").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 2)
+        self.assertEqual(self.journal.history()[0]["after_reloads"], 999)

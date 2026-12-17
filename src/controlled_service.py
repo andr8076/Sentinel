@@ -45,13 +45,28 @@ class ControlledService:
         self.broker = SimulatedRepairBroker(source, clock=clock)
 
     @contextmanager
-    def _verified(self):
+    def _verified(self, *, recover=False):
         with self.journal.locked() as db:
-            self.witness.exchange(b"?" + projection(db)[0])
+            self.witness.exchange((b"!" if recover else b"?") + projection(db)[0])
             yield db
 
-    def _publish(self, db):
-        self.witness.exchange(b"+" + projection(db)[1])
+    @contextmanager
+    def _change(self, db):
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+            head, event = projection(db)
+            self.witness.exchange(b"S" + event)
+            db.execute("COMMIT")
+        except BaseException:
+            if db.in_transaction:
+                db.execute("ROLLBACK")
+            raise
+        self.witness.exchange(b"!" + head)
+
+    def _transition(self, db, *args):
+        with self._change(db):
+            transition(db, *args)
 
     def history(self):
         with self._verified() as db:
@@ -88,14 +103,14 @@ class ControlledService:
             proposal = auth.proposal
             proposal_id = proposal.proposal_id
             try:
-                db.execute("""
-                    INSERT INTO operations
-                    (proposal_id, proposal_digest, action, approval, proposal,
-                     before_invocation, before_reloads, state)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 'prepared')
-                """, (proposal_id, auth.proposal_digest, proposal.action_type, envelope, raw,
-                      before.invocation_id, before.reload_count))
-                self._publish(db)
+                with self._change(db):
+                    db.execute("""
+                        INSERT INTO operations
+                        (proposal_id, proposal_digest, action, approval, proposal,
+                         before_invocation, before_reloads, state)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 'prepared')
+                    """, (proposal_id, auth.proposal_digest, proposal.action_type, envelope, raw,
+                          before.invocation_id, before.reload_count))
             except sqlite3.IntegrityError as exc:
                 raise RecoveryDenied("proposal or approval already recorded") from exc
             try:
@@ -103,11 +118,9 @@ class ControlledService:
                 if self._check(raw, envelope, before) != auth:
                     raise RecoveryDenied("authority changed before service dispatch")
             except RecoveryDenied:
-                transition(db, proposal_id, "prepared", "cancelled")
-                self._publish(db)
+                self._transition(db, proposal_id, "prepared", "cancelled")
                 raise
-            transition(db, proposal_id, "prepared", "dispatching")
-            self._publish(db)
+            self._transition(db, proposal_id, "prepared", "dispatching")
 
             def authorize_connection():
                 if self._check(raw, envelope, before) != auth:
@@ -118,35 +131,31 @@ class ControlledService:
                 receipt = service_gateway.apply(OPERATIONS[proposal.action_type], expected=before,
                                                 authorize=authorize_connection)
             except (RecoveryDenied, service_gateway.ServiceDenied):
-                transition(db, proposal_id, "dispatching", "cancelled")
-                self._publish(db)
+                self._transition(db, proposal_id, "dispatching", "cancelled")
                 raise
             try:
-                transition(db, proposal_id, "dispatching", "confirmed", receipt.after)
-                self._publish(db)
+                self._transition(db, proposal_id, "dispatching", "confirmed", receipt.after)
             except (RecoveryDenied, sqlite3.Error, OSError) as exc:
                 raise service_gateway.ServiceUncertain("confirmation could not be witnessed") from exc
             return receipt
 
     def reconcile(self):
         """Close a never-dispatched intent or hold an uncertain one for review."""
-        with self._verified() as db:
+        with self._verified(recover=True) as db:
             intent = db.execute(f"SELECT * FROM operations WHERE {PENDING}").fetchone()
             if intent is None:
                 return None
             proposal_id = intent["proposal_id"]
             state = intent["state"]
             if state == "prepared":
-                transition(db, proposal_id, state, "cancelled")
-                self._publish(db)
+                self._transition(db, proposal_id, state, "cancelled")
                 return "cancelled"
             if state == "dispatching":
                 try:
                     observed = service_gateway.observe()
                 except service_gateway.ServiceDenied:
                     observed = None
-                transition(db, proposal_id, state, "needs_review", observed)
-                self._publish(db)
+                self._transition(db, proposal_id, state, "needs_review", observed)
             return "needs_review"
 
     def _review(self, db):
@@ -184,11 +193,11 @@ class ControlledService:
                 raise RecoveryDenied("wrong service reviewer or trusted state")
             if self._review(db) != (binding, actor, trusted) or self.broker.last_clock_ns >= expiry:
                 raise RecoveryDenied("service review changed or expired")
-            result = db.execute("""
-                UPDATE operations SET state = 'reviewed_unknown', resolution = ?
-                WHERE proposal_id = ? AND state = 'needs_review'
-            """, (envelope, binding["proposal_id"]))
-            if result.rowcount != 1:
-                raise RecoveryDenied("service hold changed")
-            self._publish(db)
+            with self._change(db):
+                result = db.execute("""
+                    UPDATE operations SET state = 'reviewed_unknown', resolution = ?
+                    WHERE proposal_id = ? AND state = 'needs_review'
+                """, (envelope, binding["proposal_id"]))
+                if result.rowcount != 1:
+                    raise RecoveryDenied("service hold changed")
             return "reviewed_unknown"

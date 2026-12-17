@@ -47,14 +47,32 @@ def projection(db):
     return head, last
 
 
+STAGING = """
+CREATE TABLE IF NOT EXISTS staged (
+    slot INTEGER PRIMARY KEY CHECK (slot = 1),
+    base BLOB NOT NULL,
+    entry BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS abandoned (
+    seq INTEGER PRIMARY KEY,
+    base BLOB NOT NULL,
+    entry BLOB NOT NULL
+);
+"""
+
+
 def provision(path):
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     os.close(fd)
     with closing(sqlite3.connect(path)) as db:
-        db.executescript("""
+        db.executescript(f"""
             PRAGMA synchronous=EXTRA;
+            BEGIN IMMEDIATE;
             CREATE TABLE events(seq INTEGER PRIMARY KEY, entry BLOB NOT NULL,
                                 request BLOB UNIQUE, proposal BLOB UNIQUE);
+            {STAGING}
+            PRAGMA user_version=1;
+            COMMIT;
         """)
     fd = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
     try:
@@ -97,6 +115,35 @@ def replay(db):
     return count, previous
 
 
+def prepare(db, head, previous, count, entry):
+    if count >= 4 * MAX_ENTRIES:
+        raise RecoveryDenied("audit capacity reached")
+    request, proposal = validate(previous, entry)
+    if request is not None and db.execute(
+            "SELECT 1 FROM events WHERE request = ? OR proposal = ?", (request, proposal)).fetchone():
+        raise RecoveryDenied("duplicate witnessed request")
+    db.execute("INSERT INTO staged VALUES (1, ?, ?)", (head, entry))
+
+
+def settle(db, head, previous, staged, local):
+    base, entry = staged
+    if base != head:
+        raise RecoveryDenied("staged transition has the wrong predecessor")
+    request, proposal = validate(previous, entry)
+    if local == digest(entry):
+        db.execute("INSERT INTO events(entry, request, proposal) VALUES (?, ?, ?)",
+                   (entry, request, proposal))
+    elif local == head:
+        # SQLite rolled back before the local commit. Preserve the attempted
+        # transition separately without changing the last committed event.
+        if db.execute("SELECT count(*) FROM abandoned").fetchone()[0] >= MAX_ENTRIES:
+            raise RecoveryDenied("abandoned transition capacity reached")
+        db.execute("INSERT INTO abandoned(base, entry) VALUES (?, ?)", (base, entry))
+    else:
+        raise RecoveryDenied("journal matches neither side of the staged transition")
+    db.execute("DELETE FROM staged WHERE slot = 1")
+
+
 class Ledger:
     """Only the witness account opens this database. Never bootstrap on lookup."""
 
@@ -109,19 +156,27 @@ class Ledger:
                                          isolation_level=None)) as db:
                 db.execute("PRAGMA trusted_schema=OFF")
                 db.execute("PRAGMA synchronous=EXTRA")
+                version = db.execute("PRAGMA user_version").fetchone()[0]
+                if version == 0:
+                    # Only extend an existing witness. Never create an events table here.
+                    db.execute("SELECT seq, entry, request, proposal FROM events LIMIT 0")
+                    db.executescript("BEGIN IMMEDIATE;" + STAGING + "PRAGMA user_version=1; COMMIT;")
+                elif version != 1:
+                    raise RecoveryDenied("unsupported witness version")
                 db.execute("BEGIN IMMEDIATE")
                 count, previous = replay(db)
                 head = digest(previous) if previous else EMPTY
-                if packet == b"?" + head:
-                    return
-                if len(packet) != 1 + EVENT.size or packet[:1] != b"+":
-                    raise RecoveryDenied("service history mismatch")
-                if count >= 4 * MAX_ENTRIES:
-                    raise RecoveryDenied("audit capacity reached")
-                entry = packet[1:]
-                request, proposal = validate(previous, entry)
-                db.execute("INSERT INTO events(entry, request, proposal) VALUES (?, ?, ?)",
-                           (entry, request, proposal))
+                staged = db.execute("SELECT base, entry FROM staged WHERE slot = 1").fetchone()
+                if staged is None:
+                    if packet in (b"?" + head, b"!" + head):
+                        return
+                    if len(packet) != 1 + EVENT.size or packet[:1] != b"S":
+                        raise RecoveryDenied("service history mismatch")
+                    prepare(db, head, previous, count, packet[1:])
+                elif packet[:1] == b"!" and len(packet) == 33:
+                    settle(db, head, previous, staged, packet[1:])
+                else:
+                    raise RecoveryDenied("pending transition requires reconciliation")
                 db.execute("COMMIT")
         except sqlite3.Error as exc:
             raise RecoveryDenied("service audit refused or unavailable") from exc
