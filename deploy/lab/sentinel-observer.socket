@@ -1,0 +1,13 @@
+[Unit]
+Description=Sentinel lab sample requests
+
+[Socket]
+ListenStream=/run/sentinel-observer.sock
+SocketUser=root
+SocketGroup=sentinel-sampler
+SocketMode=0660
+RemoveOnStop=yes
+Accept=yes
+MaxConnections=4
+TriggerLimitBurst=64
+TriggerLimitIntervalSec=10s

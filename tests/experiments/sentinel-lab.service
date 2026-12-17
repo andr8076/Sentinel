@@ -1,0 +1,20 @@
+[Unit]
+Description=Disposable observation target
+StartLimitBurst=10
+
+[Service]
+User=sentinel-fixture
+Group=sentinel-fixture
+ExecStart=/usr/bin/python3 -I -S -B /opt/sentinel-lab/fixture.py
+StandardOutput=append:/run/sentinel-lab/events.log
+StandardError=null
+Restart=no
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+MemoryMax=64M
+TasksMax=2
+RuntimeMaxSec=180

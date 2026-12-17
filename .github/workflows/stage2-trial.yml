@@ -2,7 +2,7 @@ name: Sentinel Stage 2 containment
 on:
   workflow_dispatch:
   push:
-    branches: [stage2-hosted-trial-c1a1d8b, stage3-recovery-powercut, stage4-controlled-restore, stage4-signed-approvals, stage4-operator-signing, stage4-service-gateway, stage4-service-journal, stage4-service-review, stage4-service-signing, stage4-independent-witness, stage4-service-boundary, stage4-audit-recovery, stage4-exit-gates]
+    branches: [stage2-hosted-trial-c1a1d8b, stage3-recovery-powercut, stage4-controlled-restore, stage4-signed-approvals, stage4-operator-signing, stage4-service-gateway, stage4-service-journal, stage4-service-review, stage4-service-signing, stage4-independent-witness, stage4-service-boundary, stage4-audit-recovery, stage4-exit-gates, stage5-observer-lab]
 permissions:
   contents: read
 jobs:

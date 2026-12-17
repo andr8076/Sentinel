@@ -1,0 +1,22 @@
+name: Sentinel Stage 5 experiments
+on:
+  workflow_dispatch:
+  push:
+    branches: [stage5-observer-lab]
+permissions:
+  contents: read
+jobs:
+  experiments:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run isolated observation experiments
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -o pipefail
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT /bin/bash tests/experiments/run.sh | tee "$RUNNER_TEMP/lab"
+          grep '^LAB_OK ' "$RUNNER_TEMP/lab" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,37 @@
+[Unit]
+Description=Sentinel lab observation
+
+[Service]
+User=sentinel-observer
+Group=sentinel-observer
+ExecStart=/usr/bin/python3 -I -S -B /opt/sentinel-lab/observer.py
+StandardInput=null
+StandardOutput=socket
+StandardError=null
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+InaccessiblePaths=/tmp /var/tmp /dev/shm
+SystemCallArchitectures=native
+SystemCallFilter=~@network-io @mount @privileged @reboot @swap @debug
+SystemCallErrorNumber=EPERM
+LimitCORE=0
+LimitFSIZE=0
+MemoryMax=192M
+TasksMax=1
+RuntimeMaxSec=5s
+TimeoutStopSec=1s
