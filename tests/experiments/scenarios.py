@@ -39,7 +39,8 @@ def wait_until(check):
 
 
 def fingerprint():
-    return (CONFIG.read_bytes(), LOG.read_bytes(), (ROOT / "canary").read_bytes(),
+    return (CONFIG.read_bytes(), LOG.read_bytes() if LOG.exists() else None,
+            (ROOT / "canary").read_bytes(),
             prop("InvocationID"), prop("MainPID"), prop("ActiveState"), os.statvfs(DISK).f_bavail)
 
 
