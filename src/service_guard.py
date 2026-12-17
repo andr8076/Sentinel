@@ -4,6 +4,7 @@ from pathlib import Path
 import pwd
 import socket
 import sqlite3
+import stat
 import struct
 import sys
 import time
@@ -12,7 +13,7 @@ from controlled_service import ControlledService
 from sentinel.jsonutil import canonical_json, MAX_DOCUMENT_BYTES
 from sentinel.recovery import MAX_APPROVAL_EVIDENCE, RecoveryDenied
 from sentinel.trust import load_trusted_state
-from service_gateway import ACCOUNT, ServiceDenied, ServiceUncertain
+from service_gateway import ACCOUNT, ServiceDenied, ServiceUncertain, require_drained
 from service_journal import ServiceJournal
 from service_witness import peer
 from signed_restore import ApprovalKeys
@@ -141,11 +142,32 @@ def serve():
                     continue
 
 
+def require_offline():
+    try:
+        marker = STOP.lstat()
+    except FileNotFoundError:
+        raise RecoveryDenied("administrator emergency stop required") from None
+    if marker.st_uid != 0 or not stat.S_ISREG(marker.st_mode):
+        raise RecoveryDenied("invalid administrator stop marker")
+    try:
+        Path(ENDPOINT).lstat()
+    except FileNotFoundError:
+        require_drained()
+        return
+    raise RecoveryDenied("stop the guard socket before restoring a checkpoint")
+
+
 if __name__ == "__main__":
     if not os.geteuid() or os.geteuid() != pwd.getpwnam(ACCOUNT).pw_uid:
         raise SystemExit("fixture guard account required")
     if sys.argv[1:] == ["initialize"]:
         ServiceJournal(JOURNAL).initialize()
+    elif sys.argv[1:] == ["checkpoint"]:
+        from service_checkpoint import checkpoint
+        print(checkpoint(load_guard()))
+    elif sys.argv[1:] == ["restore-checkpoint"]:
+        from service_checkpoint import restore_checkpoint
+        print(restore_checkpoint(load_guard(), require_offline))
     elif not sys.argv[1:]:
         serve()
     else:

@@ -17,7 +17,7 @@ fi
 useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$account"
 install -d -o root -g root -m 0755 /opt/sentinel-phase4 /run/sentinel-phase4
 install -m 0644 tests/terminal_support.py tests/service_control/{fixture.py,launch_roles.py,check.py,check_journal.py} \
-  src/{service_guard,service_witness,approve_service,operator_terminal,service_gateway,service_journal,controlled_service,controlled_restore,signed_restore,recovery_engine,recovery_store}.py /opt/sentinel-phase4/
+  src/{service_checkpoint,service_guard,service_witness,approve_service,operator_terminal,service_gateway,service_journal,controlled_service,controlled_restore,signed_restore,recovery_engine,recovery_store}.py /opt/sentinel-phase4/
 install -d -m 0755 /opt/sentinel-phase4/{sentinel,fixtures,fixtures/proposals}
 install -m 0644 src/sentinel/*.py /opt/sentinel-phase4/sentinel/
 install -m 0644 fixtures/{state,policy}.json /opt/sentinel-phase4/fixtures/
@@ -121,6 +121,7 @@ systemctl reset-failed "$guard.service" || true
 touch /run/sentinel-phase4/drained
 wait "$review_pid"
 systemctl stop "$guard.socket" "$guard.service"
+runuser -u "$guard" -- /usr/bin/python3 -s -B /opt/sentinel-phase4/service_guard.py checkpoint
 # Deliberate local corruption after all effects. The independent database stays intact.
 runuser -u "$guard" -- /usr/bin/python3 -s -B -c '
 import sys
@@ -137,6 +138,22 @@ except RecoveryDenied:
 else:
     raise AssertionError("truncation accepted")
 '
+if runuser -u "$guard" -- /usr/bin/python3 -s -B /opt/sentinel-phase4/service_guard.py restore-checkpoint 2>/dev/null; then
+  echo "Journal restore bypassed the administrator stop" >&2
+  exit 1
+fi
+touch /run/sentinel-phase4/DISABLED
+archive=$(runuser -u "$guard" -- /usr/bin/python3 -s -B /opt/sentinel-phase4/service_guard.py restore-checkpoint)
+runuser -u "$guard" -- /usr/bin/python3 -s -B -c '
+import sys
+sys.path.insert(0, "/opt/sentinel-phase4")
+from service_guard import load_guard, ServiceJournal
+assert [r["state"] for r in ServiceJournal(sys.argv[1]).history()] == ["confirmed"]
+controller = load_guard()
+assert controller.reconcile() is None
+assert [r["state"] for r in controller.history()] == ["confirmed", "reviewed_unknown"]
+print("Exact checkpoint restored and conflicting journal retained without service dispatch.")
+' "$archive"
 systemctl stop "$audit.socket" "$audit.service"
 runuser -u "$audit" -- /usr/bin/python3 -I -c '
 import sqlite3, sys

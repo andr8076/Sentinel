@@ -18,6 +18,7 @@ from sentinel.jsonutil import canonical_json
 from sentinel.recovery import RecoveryDenied
 from sentinel.trust import SwapTrustedSource
 from service_gateway import Operation, ServiceDenied, ServiceReceipt, ServiceUncertain, Snapshot
+from service_checkpoint import checkpoint, restore_checkpoint
 from service_journal import ServiceJournal
 from service_witness import EVENT, Ledger, STATES, provision
 from signed_restore import ApprovalKeys
@@ -411,3 +412,57 @@ class ControlledServiceTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) FROM staged").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 2)
         self.assertEqual(self.journal.history()[0]["after_reloads"], 999)
+
+    def truncate(self):
+        with self.journal.locked() as db:
+            db.execute("DELETE FROM operations")
+
+    def test_exact_checkpoint_restores_hold_and_preserves_conflict(self):
+        self.hold()
+        original = self.executor.history()
+        checkpoint(self.executor)
+        self.assertRaises(FileExistsError, checkpoint, self.executor)
+        self.truncate()
+        with patch("service_gateway.apply") as dispatch:
+            path = restore_checkpoint(self.fresh(), lambda: None)
+            self.assertEqual(self.fresh().reconcile(), "needs_review")
+            self.assertEqual(self.fresh().history(), original)
+            self.assertEqual(ServiceJournal(path).history(), ())
+            self.assertRaises(RecoveryDenied, restore_checkpoint, self.fresh(), lambda: None)
+        dispatch.assert_not_called()
+
+    def test_stale_checkpoint_cannot_reopen_signed_resolution(self):
+        self.hold()
+        checkpoint(self.executor)
+        with (patch("service_gateway.require_drained"),
+              patch("service_gateway.observe", return_value=NEW)):
+            self.executor.resolve(self.review())
+        self.assertRaises(RecoveryDenied, restore_checkpoint, self.fresh(), lambda: None)
+        self.assertEqual(self.fresh().history()[0]["state"], "reviewed_unknown")
+
+    def test_altered_checkpoint_cannot_seed_witness(self):
+        self.hold()
+        checkpoint(self.executor)
+        with ServiceJournal(self.directory / "checkpoint").locked() as db:
+            db.execute("UPDATE operations SET approval = ?", (b"{}",))
+        self.truncate()
+        self.assertRaises(RecoveryDenied, restore_checkpoint, self.fresh(), lambda: None)
+        self.assertEqual(self.journal.history(), ())
+        self.assertRaises(RecoveryDenied, self.fresh().reconcile)
+
+    def test_lost_maintenance_stop_rolls_back_repair(self):
+        self.hold()
+        checkpoint(self.executor)
+        self.truncate()
+        with patch("service_gateway.require_drained", side_effect=[None, ServiceDenied]) as offline:
+            self.assertRaises(ServiceDenied, restore_checkpoint, self.fresh(), offline)
+        self.assertEqual(self.journal.history(), ())
+        self.assertRaises(RecoveryDenied, self.fresh().reconcile)
+
+    def test_migration_of_legacy_witness_keeps_evidence(self):
+        self.hold()
+        original = self.executor.history()
+        with closing(sqlite3.connect(self.audit)) as db:
+            db.executescript("DROP TABLE staged; DROP TABLE abandoned; PRAGMA user_version=0;")
+        self.assertEqual(self.fresh().history(), original)
+        self.assertEqual(self.fresh().reconcile(), "needs_review")
